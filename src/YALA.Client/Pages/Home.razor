@@ -12,6 +12,10 @@
 @inject OfflineSnapshotCache Cache
 
 <PageTitle>Grocery list · YALA</PageTitle>
+@if (loading || query.Length != 0 || listUpdates != 0 || pending.Count != 0 || legacyChanges)
+{
+    <span hidden data-block-update></span>
+}
 @if (!string.IsNullOrWhiteSpace(error)) { <p class="notice error" role="alert">@error</p> }
 
 @if (loading)
@@ -338,6 +342,7 @@ else
     public async Task Reconnected() { await RetryPendingAsync(); await InvokeAsync(StateHasChanged); }
     private async Task RetryPendingAsync()
     {
+        using var operation = State.BeginOperation();
         try
         {
             error = null;

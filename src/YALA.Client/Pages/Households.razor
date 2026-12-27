@@ -7,7 +7,9 @@
 
 <PageTitle>Households · YALA</PageTitle>
 
-<section class="page-heading">
+<section class="page-heading" data-block-update="@(householdName != (current?.Name ?? "") ||
+    editingCategoryId is not null || categoryName.Length != 0 || newHouseholdName.Length != 0 ||
+    memberUserName.Length != 0 || creating || confirmArchive)">
     <div>
         <p class="eyebrow">YOUR LISTS, YOUR PEOPLE</p>
         <h1>Households</h1>

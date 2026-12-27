@@ -45,6 +45,7 @@ public sealed class OfflineSyncService(ApiClient api, OfflineQueue queue, Client
 
     public async Task ExecuteAsync(string uri, object? body)
     {
+        using var operation = state.BeginOperation();
         if (state.UserId is null || state.CurrentHouseholdId is not Guid householdId)
             throw new InvalidOperationException("Choose a household before changing the list.");
 
@@ -97,6 +98,7 @@ public sealed class OfflineSyncService(ApiClient api, OfflineQueue queue, Client
 
     public async Task FlushAsync()
     {
+        using var operation = state.BeginOperation();
         await gate.WaitAsync();
         try { await FlushCoreAsync(); }
         finally { gate.Release(); }
@@ -129,6 +131,7 @@ public sealed class OfflineSyncService(ApiClient api, OfflineQueue queue, Client
 
     public async Task RetryAsync(Guid operationId)
     {
+        using var operation = state.BeginOperation();
         await gate.WaitAsync();
         try
         {

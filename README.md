@@ -107,6 +107,8 @@ dotnet ef database update --project src/YALA/YALA.csproj
 
 ## Application structure and offline changes
 
+YALA checks the running build against `/api/version` at startup, when it regains focus or connectivity, and once a minute while visible and online. A changed build triggers a full reload once it is safe. Finish or cancel open editors and let pending changes sync. Changes in other households on this device, rejected edits, and unreadable queues also postpone the update. YALA checks again within five seconds once those blockers clear. The first deployment with this feature requires an existing client to load the new page once.
+
 The active grocery pages and reusable UI components live in `src/YALA.Client` and run in WebAssembly. The server hosts the static layout, account/setup pages, HTTP API, and database services. API request contracts and shopping-list grouping are shared with the client. Tests exercise the production client against HTTP endpoints, render the active Home component, and dispatch its quick-add events.
 
 Each browser tab remembers its household independently. API reads, writes, and image uploads use that selection. Cached lists and queued changes are scoped to their original user and household. Network failures queue list changes; rejected HTTP requests display an error. Reconnecting or choosing **Sync now** retries pending changes for the current household. Rejected saved changes have separate Retry and Discard controls and do not block later changes. Logging out clears cached identity, lists, and pending changes from that browser.

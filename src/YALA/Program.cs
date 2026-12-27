@@ -230,7 +230,7 @@ app.MapGet("/api/version", () =>
 {
     var assembly = typeof(YalaApiEndpoints).Assembly;
     var version = assembly.GetName().Version?.ToString(3) ?? "unknown";
-    var build = assembly.ManifestModule.ModuleVersionId.ToString("N")[..8].ToLowerInvariant();
+    var build = Program.BuildId;
     var timestamp = assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), inherit: false)
         .OfType<System.Reflection.AssemblyMetadataAttribute>()
         .FirstOrDefault(attribute => attribute.Key == "BuildTimestampUtc")?.Value;
@@ -287,4 +287,7 @@ app.MapAdditionalIdentityEndpoints();
 
 app.Run();
 
-public partial class Program;
+public partial class Program
+{
+    public static string BuildId { get; } = typeof(Program).Assembly.ManifestModule.ModuleVersionId.ToString("N")[..8];
+}

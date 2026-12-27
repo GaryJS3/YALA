@@ -8,6 +8,10 @@
 @inject NavigationManager Navigation
 
 <PageTitle>@(details?.Name ?? (Id is null ? "New item" : "Item")) · YALA</PageTitle>
+@if (editing || saving || adding || uploadingVariant || removingVariant)
+{
+    <span hidden data-block-update></span>
+}
 <nav class="item-breadcrumb" aria-label="Breadcrumb"><a href="/catalog">Catalog</a><span>/</span><span>@(details?.Name ?? "New item")</span></nav>
 @if (!string.IsNullOrWhiteSpace(error)) { <p class="notice error" role="alert">@error</p> }
 @if (!string.IsNullOrWhiteSpace(message)) { <p class="notice" role="status">@message</p> }

@@ -66,6 +66,7 @@ public sealed class ApiClient(HttpClient http, ClientState state, IJSRuntime js)
 
     public async Task SendQueuedAsync(QueuedMutation mutation, CancellationToken cancellationToken = default)
     {
+        using var operation = state.BeginOperation();
         using var request = new HttpRequestMessage(new HttpMethod(mutation.Method), mutation.Uri);
         request.Headers.TryAddWithoutValidation("X-Yala-Household", mutation.HouseholdId.ToString());
         request.Headers.Add("X-Yala-User", mutation.UserId);
@@ -136,6 +137,7 @@ public sealed class ApiClient(HttpClient http, ClientState state, IJSRuntime js)
 
     private async Task UploadImageAsync(string uri, IBrowserFile file, CancellationToken cancellationToken)
     {
+        using var operation = state.BeginOperation();
         const int maximumImageBytes = 4 * 1024 * 1024;
         if (file.Size is <= 0 or > maximumImageBytes) throw new ArgumentException("Images must be 4 MB or smaller.");
         var antiforgery = await GetAsync<AntiforgeryResponse>("api/antiforgery", cancellationToken);
@@ -167,7 +169,7 @@ public sealed class ApiClient(HttpClient http, ClientState state, IJSRuntime js)
         SendAsync(HttpMethod.Post, "api/stores/save", new StoreCommand(id, name), cancellationToken);
 
     public Task<BuildInfo?> GetBuildInfoAsync(CancellationToken cancellationToken = default) =>
-        GetAsync<BuildInfo>("api/version", cancellationToken);
+        http.GetFromJsonAsync<BuildInfo>("api/version", JsonOptions, cancellationToken);
 
     public Task SetStoreActiveAsync(Guid id, bool active, CancellationToken cancellationToken = default) =>
         SendAsync(HttpMethod.Post, "api/stores/active", new StoreActiveCommand(id, active), cancellationToken);
@@ -255,6 +257,7 @@ public sealed class ApiClient(HttpClient http, ClientState state, IJSRuntime js)
 
     private async Task<HttpResponseMessage> SendCoreAsync(HttpMethod method, string uri, object? body, CancellationToken cancellationToken)
     {
+        using var operation = method == HttpMethod.Get ? null : state.BeginOperation();
         using var request = new HttpRequestMessage(method, uri);
         await AddHouseholdHeaderAsync(request);
         if (body is not null) request.Content = JsonContent.Create(body, options: JsonOptions);

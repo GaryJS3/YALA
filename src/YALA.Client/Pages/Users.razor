@@ -7,7 +7,8 @@
 <PageTitle>User management · YALA</PageTitle>
 <section class="page-heading"><div><p class="eyebrow">ADMINISTRATION</p><h1>User management</h1><p class="muted-copy">Manage local accounts and household access.</p></div></section>
 
-<section class="content-card user-create-panel">
+<section class="content-card user-create-panel" data-block-update="@(busy || selectedId is not null ||
+    displayName.Length != 0 || userName.Length != 0 || password.Length != 0 || joinHousehold != initialJoinHousehold)">
     <div class="form-grid">
         <div class="form-field"><label for="new-display-name">Name</label><input id="new-display-name" @bind="displayName" @bind:event="oninput" autocomplete="off" /></div>
         <div class="form-field"><label for="new-username">Username</label><input id="new-username" @bind="userName" @bind:event="oninput" autocomplete="off" /></div>
@@ -71,7 +72,7 @@
 @code {
     private List<ManagedUser> users = [];
     private string displayName = "", userName = "", password = "", message = "", error = "";
-    private bool loading = true, busy, creating, deleting, ready, joinHousehold = true;
+    private bool loading = true, busy, creating, deleting, ready, joinHousehold = true, initialJoinHousehold = true;
     private string? selectedId;
     private string newPassword = "", actionError = "";
     private HouseholdChoice? household;
@@ -116,6 +117,7 @@
                 HouseholdId = joinHousehold ? household?.Id : null
             });
             displayName = userName = password = "";
+            initialJoinHousehold = joinHousehold;
             message = "User created.";
             await LoadAsync();
         }

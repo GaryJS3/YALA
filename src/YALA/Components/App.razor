@@ -16,9 +16,10 @@
     <HeadOutlet />
 </head>
 
-<body>
+<body data-block-update="@(HttpContext.Request.Method == "POST" ? "" : null)">
     <Routes />
     <script src="@Assets["connectivity.js"]"></script>
+    <script src="@Assets["updates.js"]" data-build="@Program.BuildId"></script>
     <script src="@Assets["_framework/blazor.web.js"]"></script>
     <script>
         if ('serviceWorker' in navigator) {
@@ -29,4 +30,8 @@
 </body>
 
 </html>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+}
 

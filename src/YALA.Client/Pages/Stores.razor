@@ -6,7 +6,7 @@
 <PageTitle>Stores · YALA</PageTitle>
 <section class="page-heading"><div><p class="eyebrow">WHERE YOU SHOP</p><h1>Stores</h1><p class="heading-subtitle">Keep store availability and prices close to the list.</p></div></section>
 <section class="content-card">
-    <div class="store-editor">
+    <div class="store-editor" data-block-update="@(newName.Length != 0 || saving || moving)">
         <input @bind="newName" @bind:event="oninput" placeholder="New store name" maxlength="80" aria-label="New store name" />
         <button type="button" class="button button-primary" disabled="@saving" @onclick="SaveNewAsync">@(saving ? "Adding…" : "Add store") <span>+</span></button>
     </div>

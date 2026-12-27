@@ -17,6 +17,7 @@ This file tracks the product direction and implementation status. Update it when
 - [x] Shared-list refresh while visible and online, including focus and reconnection refresh.
 - [x] Editable offline list rows, including items added offline, with retry-safe synchronization.
 - [x] Installable PWA with an Install YALA button under Your account and a maskable Android icon.
+- [x] Automatic build detection and reload after edits and pending sync operations finish.
 - [x] Reverse-proxy deployment guidance, backup/restore steps, and Dockhand Git-stack deployment notes.
 - [x] Focused automated tests for shopping-list and household isolation.
 

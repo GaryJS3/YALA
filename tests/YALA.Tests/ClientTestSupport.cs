@@ -11,6 +11,7 @@ internal sealed class BrowserStorage : IJSRuntime
 {
     public Dictionary<string, string> Local { get; } = [];
     public Dictionary<string, string> Session { get; } = [];
+    public List<string> ReloadRequests { get; } = [];
 
     public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) =>
         InvokeAsync<TValue>(identifier, default, args);
@@ -19,6 +20,7 @@ internal sealed class BrowserStorage : IJSRuntime
     {
         var storage = identifier.StartsWith("sessionStorage") ? Session : Local;
         object? result = null;
+        if (identifier == "yalaUpdates.reloadIfSafe") ReloadRequests.Add((string)args![0]!);
         if (identifier.EndsWith("getItem")) result = storage.GetValueOrDefault((string)args![0]!);
         if (identifier.EndsWith("setItem")) storage[(string)args![0]!] = (string)args[1]!;
         if (identifier.EndsWith("removeItem")) storage.Remove((string)args![0]!);

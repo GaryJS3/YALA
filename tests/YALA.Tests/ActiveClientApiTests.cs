@@ -32,6 +32,10 @@ public sealed class ActiveClientApiTests
         Assert.Contains("id=\"install-yala\"", html);
 
         using var browser = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var version = await browser.GetAsync("/api/version");
+        Assert.True(version.Headers.CacheControl?.NoStore);
+        var build = await version.Content.ReadFromJsonAsync<BuildInfo>();
+        Assert.Contains($"data-build=\"{build!.Build}\"", html);
         var manifest = await browser.GetFromJsonAsync<JsonElement>("/manifest.webmanifest");
         Assert.Equal("standalone", manifest.GetProperty("display").GetString());
         Assert.Equal("/", manifest.GetProperty("start_url").GetString());
