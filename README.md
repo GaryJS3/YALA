@@ -39,6 +39,8 @@ In the Git stack's deploy options, enable **Build images on deploy**. Dockhand k
 
 YALA expects TLS to terminate at the reverse proxy. Set `YALA_TRUSTED_PROXIES` in the Compose environment to the IP address of the proxy as seen by the container. A same-host proxy may appear as the Docker bridge gateway. For multiple possible immediate peers, provide a comma-separated list of their stable IP addresses. Only trust peers that overwrite `X-Forwarded-Proto` and restrict direct access to the container. Loopback is trusted by default. Verify that setup and login return to the HTTPS origin. See [ASP.NET Core proxy configuration](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0).
 
+Once the proxy forwards HTTPS correctly, set `YALA_HTTPS_HOST` to the public DNS name alone, for example `lists.example.com`. YALA redirects plain HTTP to that host on port 443 before authentication, preserves paths and query strings, and sends HSTS on HTTPS. The container's `http://127.0.0.1:8080/health` probe remains available. Leave the setting empty for local HTTP development. Check for redirect loops after changing the proxy address.
+
 For Caddy, use the following configuration.
 
 ```caddyfile

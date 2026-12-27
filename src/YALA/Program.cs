@@ -164,6 +164,27 @@ await using (var scope = app.Services.CreateAsyncScope())
 }
 
 app.UseForwardedHeaders();
+var httpsHost = app.Configuration["YALA_HTTPS_HOST"]?.Trim();
+if (!string.IsNullOrEmpty(httpsHost))
+{
+    if (Uri.CheckHostName(httpsHost) != UriHostNameType.Dns)
+        throw new InvalidOperationException("YALA_HTTPS_HOST must be a DNS hostname without a scheme, path, or port.");
+
+    app.UseHsts();
+    app.Use(async (context, next) =>
+    {
+        var request = context.Request;
+        // Keep the container's local HTTP probe independent of the public proxy.
+        if (!request.IsHttps && !(request.Path == "/health" && request.Host.Host == "127.0.0.1"))
+        {
+            var target = Microsoft.AspNetCore.Http.Extensions.UriHelper.BuildAbsolute(
+                "https", new HostString(httpsHost), request.PathBase, request.Path, request.QueryString);
+            context.Response.Redirect(target, permanent: false, preserveMethod: true);
+            return;
+        }
+        await next(context);
+    });
+}
 app.UseAuthentication();
 app.UseAuthorization();
 

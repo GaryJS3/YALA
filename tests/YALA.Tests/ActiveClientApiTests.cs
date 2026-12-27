@@ -20,6 +20,36 @@ namespace YALA.Tests;
 public sealed class ActiveClientApiTests
 {
     [Theory]
+    [InlineData("192.0.2.17", "http", "lists.example.org", "/Account/Login", 307)]
+    [InlineData("192.0.2.18", "https", "other.example.org", "/Account/Login", 307)]
+    [InlineData("192.0.2.17", "https", "lists.example.org", "/health", 200)]
+    [InlineData("127.0.0.1", "http", "127.0.0.1:8080", "/health", 200)]
+    public async Task Https_host_upgrades_http_before_login_and_preserves_the_probe(
+        string peer, string scheme, string host, string path, int status)
+    {
+        await using var factory = new TestApplication();
+        await using var app = factory.WithWebHostBuilder(builder => builder.UseSetting("YALA_HTTPS_HOST", "lists.example.org"));
+        var context = await app.Server.SendAsync(request =>
+        {
+            request.Connection.RemoteIpAddress = IPAddress.Parse(peer);
+            request.Request.Method = "GET";
+            request.Request.Scheme = "http";
+            request.Request.Headers.Host = host;
+            request.Request.Path = path;
+            request.Request.QueryString = new("?ReturnUrl=%2Fcatalog");
+            request.Request.Headers["X-Forwarded-Proto"] = scheme;
+        });
+        Assert.Equal(status, context.Response.StatusCode);
+        if (status == 307)
+        {
+            Assert.Equal("https://lists.example.org/Account/Login?ReturnUrl=%2Fcatalog", context.Response.Headers.Location.ToString());
+            Assert.False(context.Response.Headers.ContainsKey("Set-Cookie"));
+        }
+        else if (scheme == "https")
+            Assert.NotEmpty(context.Response.Headers.StrictTransportSecurity.ToString());
+    }
+
+    [Theory]
     [InlineData("192.0.2.17", "https")]
     [InlineData("::ffff:192.0.2.17", "https")]
     [InlineData("192.0.2.18", "http")]
