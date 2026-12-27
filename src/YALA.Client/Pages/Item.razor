@@ -3,6 +3,8 @@
 @attribute [Authorize]
 @rendermode @(new InteractiveWebAssemblyRenderMode(prerender: false))
 @inject ApiClient Api
+@inject OfflineSyncService Sync
+@inject ClientState State
 @inject NavigationManager Navigation
 
 <PageTitle>@(details?.Name ?? (Id is null ? "New item" : "Item")) · YALA</PageTitle>
@@ -34,10 +36,6 @@ else
             {
                 <span aria-hidden="true">✳</span>
             }
-            @if (editing && Id is Guid)
-            {
-                <label class="item-photo-action">@(string.IsNullOrWhiteSpace(details?.ImagePath) ? "Add item photo" : "Replace item photo")<InputFile accept="image/jpeg,image/png,image/webp" OnChange="UploadImageAsync" /></label>
-            }
         </div>
         <div class="item-hero-copy">
             <p class="eyebrow">@(Id is null ? "A NEW HOUSEHOLD REGULAR" : details!.CategoryName?.ToUpperInvariant() ?? "UNCATEGORIZED")</p>
@@ -49,9 +47,19 @@ else
                 @if (details is not null) { <span class="item-status">@details.DefaultQuantity.ToString("0.##") default qty</span> }
             </div>
         </div>
-        <div class="item-hero-actions">
-            @if (!editing) { <button type="button" class="button button-primary" @onclick="BeginEdit">Edit item <span>✎</span></button> }
-            else { <span class="item-editing-state"><span class="item-editing-dot"></span> Editing</span> }
+        <div class="item-hero-actions" hidden="@(editing && Id is null)">
+            @if (!editing)
+            {
+                @if (details?.IsArchived == false)
+                {
+                    <button type="button" class="button button-primary" disabled="@adding" @onclick="AddToListAsync">@(adding ? "Adding…" : "Add to list") <span>+</span></button>
+                }
+                <button type="button" class="button button-outline" @onclick="BeginEdit">Edit item <span>✎</span></button>
+            }
+            else if (Id is Guid)
+            {
+                <label class="item-photo-action button button-outline">@(string.IsNullOrWhiteSpace(details?.ImagePath) ? "Add item photo" : "Replace item photo")<InputFile accept="image/jpeg,image/png,image/webp" OnChange="UploadImageAsync" /></label>
+            }
         </div>
     </section>
 
@@ -211,6 +219,23 @@ else
             if (version == loadVersion) { loadFailed = true; error = ex.Message; }
         }
         finally { if (version == loadVersion) loading = false; }
+    }
+
+    private bool adding;
+    private async Task AddToListAsync()
+    {
+        if (adding || details is not { IsArchived: false } item) return;
+        adding = true;
+        error = message = "";
+        try
+        {
+            if (State.UserId is null) await Api.GetSessionAsync();
+            await Sync.ExecuteAsync(OfflineListProjection.EditUri,
+                new OfflineListEdit("add", CatalogItemId: item.Id, Name: item.Name, Amount: item.DefaultQuantity));
+            if (item.Id == Id) Navigation.NavigateTo("/");
+        }
+        catch (Exception ex) { error = ex.Message; }
+        finally { adding = false; }
     }
 
     private void BeginEdit()

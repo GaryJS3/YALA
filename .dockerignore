@@ -1,4 +1,9 @@
 .git
+.artifacts/
+.release-check/
+.tmp-template/
+.codex-remote-attachments/
+Pictures/
 .vs
 .vscode
 .config

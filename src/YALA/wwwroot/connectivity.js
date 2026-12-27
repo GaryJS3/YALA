@@ -64,6 +64,18 @@ window.yalaOfflineQueue = {
 // Logout is a full page POST. Clear cached identity and private snapshots before leaving.
 document.addEventListener('submit', event => {
     if (!event.target.matches('form[action="/Account/Logout"]')) return;
+    const hasChanges = ['yala.pending-mutations.v2', 'yala.pending-mutations'].some(key => {
+        const saved = localStorage.getItem(key);
+        if (!saved) return false;
+        try {
+            const queue = JSON.parse(saved);
+            return !Array.isArray(queue) || queue.some(change => !change?.sent);
+        } catch { return true; }
+    });
+    if (hasChanges && !window.confirm('Logging out deletes unsynced changes for all households on this browser. Log out and discard those changes?')) {
+        event.preventDefault();
+        return;
+    }
     for (const key of Object.keys(localStorage)) {
         if (key.startsWith('yala.')) localStorage.removeItem(key);
     }

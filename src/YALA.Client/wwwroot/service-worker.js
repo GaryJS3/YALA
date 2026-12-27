@@ -1,4 +1,4 @@
-const cacheName = "yala-shell-v2";
+const cacheName = "yala-shell-v3";
 
 self.addEventListener("install", event => {
     event.waitUntil((async () => {
@@ -25,7 +25,7 @@ self.addEventListener("fetch", event => {
     const url = new URL(request.url);
     if (request.method !== "GET" || url.origin !== self.location.origin) return;
     const home = request.mode === "navigate" && url.pathname === "/";
-    const asset = request.mode !== "navigate" && /^(script|style|image|font|manifest|empty)$/.test(request.destination)
+    const asset = request.mode !== "navigate" && /^(script|style|image|font|manifest|)$/.test(request.destination)
         && (url.pathname.startsWith("/_framework/") || /^\/[^/]+\.(css|js|png|webmanifest)$/.test(url.pathname));
     if (!home && !asset) return;
 

@@ -2,6 +2,8 @@ namespace YALA.Client.Models;
 
 public sealed class ShoppingListRow
 {
+    public Guid? CreationOperationId { get; set; }
+    public ShoppingListRow Copy() => (ShoppingListRow)MemberwiseClone();
     public Guid Id { get; set; }
     public Guid? CatalogItemId { get; set; }
     public string Name { get; set; } = string.Empty;
@@ -32,14 +34,15 @@ public sealed class ShoppingListRow
 
 public sealed record StorePrice(Guid StoreId, string StoreName, decimal? Price, bool IsAssigned, bool IsPreferred, string? ImagePath = null);
 public sealed record ExactProductSummary(string Name, string? Brand, string? Size, bool IsPreferred, IReadOnlyList<string> StoreNames);
-public sealed record QuickAddChoice(Guid Id, string Name, bool IsFavorite, DateTimeOffset? LastPurchased, int PurchaseCount);
+public sealed record QuickAddChoice(Guid Id, string Name, bool IsFavorite, DateTimeOffset? LastPurchased, int PurchaseCount, decimal DefaultQuantity = 1);
 public sealed record StoreListEntry(ShoppingListRow Item, Guid? StoreId);
 public sealed record StoreListGroup(Guid? StoreId, string Name, IReadOnlyList<StoreListEntry> Items);
 
 public static class ShoppingListGrouping
 {
-    public static IReadOnlyList<StoreListGroup> GroupRowsByStore(IEnumerable<ShoppingListRow> rows)
+    public static IReadOnlyList<StoreListGroup> GroupRowsByStore(IEnumerable<ShoppingListRow> rows, IEnumerable<StoreSummary>? stores = null)
     {
+        var order = stores?.ToDictionary(store => store.Id, store => store.SortOrder);
         var entries = rows.Where(x => !x.IsChecked).SelectMany(row =>
         {
             if (!row.IsAdHoc && row.StorePrices.Count > 0)
@@ -65,7 +68,9 @@ public static class ShoppingListGrouping
 
         return entries
             .GroupBy(x => new { x.StoreId, x.StoreName })
-            .OrderBy(x => x.Key.StoreName == "Any store" ? "~~~" : x.Key.StoreName, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(x => x.Key.StoreId == Guid.Empty)
+            .ThenBy(x => order?.GetValueOrDefault(x.Key.StoreId, int.MaxValue))
+            .ThenBy(x => x.Key.StoreName, StringComparer.OrdinalIgnoreCase)
             .Select(x => new StoreListGroup(x.Key.StoreId == Guid.Empty ? null : x.Key.StoreId, x.Key.StoreName, x.Select(entry => entry.Entry).ToArray()))
             .ToArray();
     }

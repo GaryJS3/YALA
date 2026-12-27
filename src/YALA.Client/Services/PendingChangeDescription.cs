@@ -9,6 +9,20 @@ public static class PendingChangeDescription
     {
         try
         {
+            if (OfflineListProjection.Read(mutation) is { } edit)
+            {
+                var item = edit.Name ?? "item";
+                return edit.Action switch
+                {
+                    "add" => $"Add {item}",
+                    "quantity" => $"Change quantity of {item} by {edit.Amount:+0.##;-0.##;0}",
+                    "check" => edit.IsChecked ? $"Check {item}" : $"Uncheck {item}",
+                    "assign" => $"Change store for {item}",
+                    "remove" => $"Remove {item}",
+                    "clear" => "Clear checked items",
+                    _ => "Update list"
+                };
+            }
             var json = mutation.BodyJson ?? "{}";
             var rowId = JsonSerializer.Deserialize<ListRowCommand>(json)?.Id;
             var name = rows.FirstOrDefault(row => row.Id == rowId)?.Name ?? "item";

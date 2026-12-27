@@ -47,6 +47,7 @@ internal static class IdentityComponentsEndpointRouteBuilderExtensions
             [FromForm] string returnUrl) =>
         {
             await signInManager.SignOutAsync();
+            signInManager.Context.Response.Cookies.Delete(YALA.Api.YalaApiEndpoints.HouseholdCookieName);
             return TypedResults.LocalRedirect($"~/{returnUrl}");
         });
 

@@ -6,10 +6,29 @@ namespace YALA.Tests;
 
 public sealed class OfflineClientTests
 {
+    [Fact]
+    public async Task List_edit_is_durable_before_send_and_kept_until_the_matching_snapshot()
+    {
+        var sending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var response = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var fixture = new ClientFixture(_ => { sending.SetResult(); return response.Task; });
+        var save = fixture.Sync.ExecuteAsync(OfflineListProjection.EditUri, new OfflineListEdit("add", Name: "Coffee"));
+        await sending.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var id = Assert.Single(await fixture.Queue.GetAsync()).OperationId;
+        response.SetResult(new HttpResponseMessage(HttpStatusCode.OK));
+        await save;
+        await fixture.Sync.AcknowledgeAsync(new ListSnapshot());
+        Assert.True(Assert.Single(await fixture.Queue.GetAsync()).Sent);
+        await fixture.Sync.AcknowledgeAsync(new ListSnapshot { AppliedOperations = { [id] = Guid.NewGuid() } });
+        Assert.Empty(await fixture.Queue.GetAsync());
+    }
+
     [Theory]
     [InlineData("{broken")]
     [InlineData("null")]
     [InlineData("{}")]
+    [InlineData("[null]")]
+    [InlineData("[{}]")]
     public async Task Damaged_queue_is_reported_and_preserved(string saved)
     {
         var sent = false;

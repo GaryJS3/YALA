@@ -99,6 +99,7 @@
             if (string.IsNullOrWhiteSpace(brand)) brand = product.Brand ?? "";
             if (string.IsNullOrWhiteSpace(size)) size = product.Size ?? "";
             lookupMessage = $"Found {product.Name ?? "a product"}. Review the details before saving.";
+            if (product.UnavailableSources is { Count: > 0 }) lookupMessage += " Some lookup sources are unavailable. These details may be incomplete.";
         }
         catch (Exception ex) { error = ex.Message; }
         finally { lookingUp = false; }

@@ -31,6 +31,7 @@ public sealed class CategoryChoice { public Guid Id { get; set; } public string 
 
 public sealed class ListSnapshot
 {
+    public Dictionary<Guid, Guid> AppliedOperations { get; set; } = [];
     public List<ShoppingListRow> Rows { get; set; } = [];
     public List<StoreSummary> Stores { get; set; } = [];
 }
@@ -46,7 +47,7 @@ public sealed class BarcodeEntry { public Guid Id { get; set; } public string Ba
 public sealed class ItemStoreAvailability { public Guid Id { get; set; } public string Name { get; set; } = ""; public string? ImagePath { get; set; } public bool IsActive { get; set; } public bool IsAvailable { get; set; } }
 public sealed class CatalogSaveRequest { public Guid? Id { get; set; } public string Name { get; set; } = ""; public string? Description { get; set; } public Guid? CategoryId { get; set; } public decimal DefaultQuantity { get; set; } = 1; public bool? IsFavorite { get; set; } public bool? IsArchived { get; set; } }
 public sealed class VariantSaveRequest { public Guid? Id { get; set; } public Guid ItemId { get; set; } public string Name { get; set; } = ""; public string? Brand { get; set; } public string? Size { get; set; } public bool Preferred { get; set; } public string? Barcode { get; set; } public List<string>? Barcodes { get; set; } public List<Guid>? StoreIds { get; set; } }
-public sealed class ProductLookupResult { public string Barcode { get; set; } = ""; public string? Name { get; set; } public string? Brand { get; set; } public string? Size { get; set; } public string? Description { get; set; } public string? ImageUrl { get; set; } public List<string> Sources { get; set; } = []; }
+public sealed class ProductLookupResult { public string Barcode { get; set; } = ""; public string? Name { get; set; } public string? Brand { get; set; } public string? Size { get; set; } public string? Description { get; set; } public string? ImageUrl { get; set; } public List<string> Sources { get; set; } = []; public List<string> UnavailableSources { get; set; } = []; }
 
 public sealed class StoreSummary { public Guid Id { get; set; } public string Name { get; set; } = ""; public string? ImagePath { get; set; } public bool IsActive { get; set; } public int OfferCount { get; set; } public int SortOrder { get; set; } }
 public sealed class StoreDetails { public StoreSummary Store { get; set; } = new(); public List<StoreOfferSummary> Offers { get; set; } = []; public List<CatalogChoice> CatalogItems { get; set; } = []; }

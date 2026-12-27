@@ -8,6 +8,12 @@ public sealed class ClientState
     public void SetUser(string? userId) => UserId = userId;
     public Guid? CurrentHouseholdId { get; private set; }
     public string? CurrentHouseholdName { get; private set; }
+    public IReadOnlyList<HouseholdChoice>? Households { get; private set; }
+    public void SetHouseholds(HouseholdSnapshot snapshot)
+    {
+        Households = snapshot.Items;
+        SetHousehold(snapshot.Current);
+    }
     public bool IsOffline { get; private set; }
     public int PendingChanges { get; private set; }
 

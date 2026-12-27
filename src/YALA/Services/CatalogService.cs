@@ -142,6 +142,7 @@ public sealed class CatalogService(IDbContextFactory<ApplicationDbContext> dbCon
             ?? throw new InvalidOperationException("Choose a household before viewing the catalog.");
         await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
         var item = await db.CatalogItems.AsNoTracking().Where(x => x.Id == id && x.HouseholdId == household.HouseholdId)
+            .AsSplitQuery()
             .Include(x => x.Aliases).Include(x => x.Variants).ThenInclude(x => x.Barcodes).SingleOrDefaultAsync(cancellationToken);
         if (item is null) return null;
         var categoryName = item.CategoryId is Guid categoryId

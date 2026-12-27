@@ -53,6 +53,19 @@ test('logout removes private browser data and YALA caches while preserving unrel
     assert.deepEqual(deletedCaches, ['yala-shell-v1']);
 });
 
+test('canceling logout keeps unsynced changes and damaged queues intact', () => {
+    for (const saved of ['[{"operationId":"first"}]', '{broken']) {
+        const { context, listeners } = loadScript();
+        context.localStorage.setItem('yala.pending-mutations.v2', saved);
+        context.window.confirm = () => false;
+        let canceled = false;
+        listeners.get('submit')({ target: { matches: () => true }, preventDefault: () => canceled = true });
+        assert.equal(canceled, true);
+        assert.equal(context.localStorage['yala.pending-mutations.v2'], saved);
+        assert.equal(context.localStorage['yala.session'], '{}');
+    }
+});
+
 test('queue changes use one browser lock and preserve order when an existing change is updated', async () => {
     const { context } = loadScript();
     const queue = context.window.yalaOfflineQueue;

@@ -7,27 +7,62 @@
 <PageTitle>User management · YALA</PageTitle>
 <section class="page-heading"><div><p class="eyebrow">ADMINISTRATION</p><h1>User management</h1><p class="muted-copy">Manage local accounts and household access.</p></div></section>
 
-<section class="content-card">
+<section class="content-card user-create-panel">
     <div class="form-grid">
         <div class="form-field"><label for="new-display-name">Name</label><input id="new-display-name" @bind="displayName" @bind:event="oninput" autocomplete="off" /></div>
         <div class="form-field"><label for="new-username">Username</label><input id="new-username" @bind="userName" @bind:event="oninput" autocomplete="off" /></div>
         <div class="form-field"><label for="new-password">Initial password</label><input id="new-password" type="password" @bind="password" @bind:event="oninput" autocomplete="new-password" /></div>
     </div>
-    <button type="button" class="button button-primary" disabled="@busy" @onclick="CreateAsync">@(busy ? "Creating…" : "Create user")</button>
+    @if (household is not null)
+    {
+        <label class="user-household-option"><input type="checkbox" @bind="joinHousehold" /> Give access to @household.Name</label>
+    }
+    <button type="button" class="button button-primary" disabled="@(busy || loading || !ready)" @onclick="CreateAsync">@(creating ? "Creating…" : "Create user")</button>
     @if (!string.IsNullOrWhiteSpace(error)) { <p class="notice error" role="alert">@error</p> }
     @if (!string.IsNullOrWhiteSpace(message)) { <p class="notice" role="status">@message</p> }
 </section>
 
 <section class="content-card">
-    <div class="section-heading"><div><p class="eyebrow">LOCAL ACCOUNTS</p><h2>@users.Count users</h2></div></div>
+    <div class="section-heading"><div><p class="eyebrow">LOCAL ACCOUNTS</p><h2>@users.Count @(users.Count == 1 ? "user" : "users")</h2></div></div>
     @if (loading) { <p class="muted-copy">Loading users…</p> }
     else
     {
         @foreach (var user in users)
         {
-            <article class="data-row" @key="user.Id">
+            <article class="managed-user" @key="user.Id">
                 <div class="data-row-main"><strong>@user.DisplayName</strong><small>@@@user.UserName · @(user.IsAdministrator ? "Administrator" : "User") · @(user.Households.Count == 0 ? "No households" : string.Join(" · ", user.Households))</small></div>
-                <button type="button" class="text-button" disabled="@busy" @onclick="() => DeleteAsync(user)">Delete</button>
+                @if (user.Id == State.UserId)
+                {
+                    <a class="button button-outline" href="/Account/Manage/ChangePassword">Change my password</a>
+                }
+                else if (selectedId == user.Id)
+                {
+                    <div class="user-confirm">
+                        @if (deleting)
+                        {
+                            <p>Delete @user.UserName and remove their access to all households? This cannot be undone.</p>
+                        }
+                        else
+                        {
+                            <div class="form-field">
+                                <label for="reset-password">New password for @user.UserName</label>
+                                <input id="reset-password" type="password" autocomplete="new-password" @bind="newPassword" @bind:event="oninput" />
+                            </div>
+                        }
+                        @if (actionError.Length > 0) { <p role="alert" class="notice error">@actionError</p> }
+                        <div class="managed-user-actions">
+                            <button class="button button-outline" disabled="@busy" @onclick="() => SelectAction(null)">Cancel</button>
+                            <button class="button button-primary" disabled="@busy" @onclick="() => ConfirmAsync(user)">@(deleting ? "Confirm deletion" : "Save new password")</button>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="managed-user-actions">
+                        <button class="button button-outline" disabled="@busy" @onclick="() => SelectAction(user.Id)">Reset password</button>
+                        <button class="text-button remove-member" disabled="@busy" @onclick="() => SelectAction(user.Id, true)">Delete</button>
+                    </div>
+                }
             </article>
         }
     }
@@ -36,7 +71,10 @@
 @code {
     private List<ManagedUser> users = [];
     private string displayName = "", userName = "", password = "", message = "", error = "";
-    private bool loading = true, busy;
+    private bool loading = true, busy, creating, deleting, ready, joinHousehold = true;
+    private string? selectedId;
+    private string newPassword = "", actionError = "";
+    private HouseholdChoice? household;
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
@@ -45,7 +83,10 @@
         loading = true;
         try
         {
+            var session = await Api.GetSessionAsync();
+            household = session?.Households.Current;
             users = (await Api.GetUsersAsync()).ToList();
+            ready = true;
         }
         catch (Exception ex)
         {
@@ -63,7 +104,8 @@
         if (cleanUserName.Length is < 2 or > 40 || cleanUserName.Any(char.IsWhiteSpace)) { error = "Usernames must be between 2 and 40 characters and contain no spaces."; return; }
         if (password.Length < 8) { error = "Passwords must be at least 8 characters."; return; }
 
-        busy = true;
+        SelectAction(null);
+        busy = creating = true;
         try
         {
             await Api.CreateUserAsync(new UserCreateRequest
@@ -71,22 +113,37 @@
                 DisplayName = cleanDisplayName,
                 UserName = cleanUserName,
                 Password = password,
-                HouseholdId = State.CurrentHouseholdId
+                HouseholdId = joinHousehold ? household?.Id : null
             });
             displayName = userName = password = "";
             message = "User created.";
             await LoadAsync();
         }
         catch (Exception ex) { error = ex.Message; }
-        finally { busy = false; }
+        finally { busy = creating = false; }
     }
 
-    private async Task DeleteAsync(ManagedUser user)
+    private void SelectAction(string? id, bool delete = false)
     {
-        error = message = "";
+        selectedId = id;
+        deleting = delete;
+        newPassword = actionError = message = error = "";
+    }
+
+    private async Task ConfirmAsync(ManagedUser user)
+    {
+        if (busy || user.Id != selectedId) return;
         busy = true;
-        try { await Api.DeleteUserAsync(user.Id); message = "User deleted."; await LoadAsync(); }
-        catch (Exception ex) { error = ex.Message; }
+        try
+        {
+            var delete = deleting;
+            if (delete) await Api.DeleteUserAsync(user.Id);
+            else await Api.ResetPasswordAsync(user.Id, newPassword);
+            SelectAction(null);
+            message = delete ? $"Deleted {user.UserName}." : $"Password reset for {user.UserName}.";
+            if (delete) await LoadAsync();
+        }
+        catch (Exception ex) { actionError = ex.Message; }
         finally { busy = false; }
     }
 }

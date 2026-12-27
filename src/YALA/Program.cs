@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using YALA.Components;
 using YALA.Components.Account;
@@ -13,12 +14,27 @@ using System.Security.Claims;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = 1;
+    // Keep the loopback defaults. Only the immediate TLS terminator supplies the scheme.
+    var proxies = builder.Configuration["YALA_TRUSTED_PROXIES"] ?? "";
+    foreach (var address in proxies.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+    {
+        if (!System.Net.IPAddress.TryParse(address, out var ip))
+            throw new InvalidOperationException("YALA_TRUSTED_PROXIES must contain comma-separated proxy IP addresses.");
+        options.KnownProxies.Add(ip);
+    }
+});
+
 // Add services to the container.
 builder.Services.AddRazorComponents()
     .AddInteractiveWebAssemblyComponents()
     .AddAuthenticationStateSerialization();
 
 builder.Services.AddCascadingAuthenticationState();
+builder.Services.AddAntiforgery(options => options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest);
 builder.Services.AddScoped<IdentityRedirectManager>();
 builder.Services.AddScoped<AuthenticationStateProvider, IdentityRevalidatingAuthenticationStateProvider>();
 builder.Services.AddHttpContextAccessor();
@@ -146,6 +162,27 @@ await using (var scope = app.Services.CreateAsyncScope())
     await using var db = await factory.CreateDbContextAsync();
     await db.Database.MigrateAsync();
 }
+
+app.UseForwardedHeaders();
+app.UseAuthentication();
+app.UseAuthorization();
+
+// Local accounts have no email transport. Do not expose template confirmation
+// links or accept requests that would silently send mail to a no-op sender.
+app.Use(async (context, next) =>
+{
+    var path = context.Request.Path;
+    if (path.StartsWithSegments("/Account/RegisterConfirmation") ||
+        path.StartsWithSegments("/Account/ResendEmailConfirmation") ||
+        path.StartsWithSegments("/Account/ForgotPassword") ||
+        path.StartsWithSegments("/Account/ForgotPasswordConfirmation") ||
+        path.StartsWithSegments("/Account/Manage/Email"))
+    {
+        context.Response.Redirect(context.User.Identity?.IsAuthenticated == true ? "/Account/Manage" : "/Account/Login");
+        return;
+    }
+    await next(context);
+});
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())

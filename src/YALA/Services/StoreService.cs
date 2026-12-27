@@ -111,6 +111,7 @@ public sealed class StoreService(IDbContextFactory<ApplicationDbContext> dbConte
         if (direction is not (-1 or 1)) throw new ArgumentOutOfRangeException(nameof(direction));
         var household = await RequireHouseholdAsync(cancellationToken);
         await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var stores = await db.Stores.Where(x => x.HouseholdId == household.HouseholdId)
             .OrderBy(x => x.SortOrder).ThenBy(x => x.Name).ToListAsync(cancellationToken);
         var index = stores.FindIndex(x => x.Id == id);
@@ -119,6 +120,7 @@ public sealed class StoreService(IDbContextFactory<ApplicationDbContext> dbConte
         (stores[index], stores[otherIndex]) = (stores[otherIndex], stores[index]);
         for (var i = 0; i < stores.Count; i++) stores[i].SortOrder = i;
         await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         notifier.Notify(household.HouseholdId);
     }
 
@@ -126,7 +128,8 @@ public sealed class StoreService(IDbContextFactory<ApplicationDbContext> dbConte
     {
         var household = await RequireHouseholdAsync(cancellationToken);
         await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
-        var offer = await db.StoreOffers.SingleOrDefaultAsync(x => x.Id == offerId && x.HouseholdId == household.HouseholdId, cancellationToken)
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var offer = await db.StoreOffers.SingleOrDefaultAsync(x => x.Id == offerId && x.HouseholdId == household.HouseholdId && x.IsAvailable, cancellationToken)
             ?? throw new InvalidOperationException("That store offer is not in this household.");
         if (isPreferred)
         {
@@ -139,6 +142,7 @@ public sealed class StoreService(IDbContextFactory<ApplicationDbContext> dbConte
             offer.IsPreferred = false;
         }
         await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         notifier.Notify(household.HouseholdId);
     }
 

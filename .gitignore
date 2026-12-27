@@ -1,4 +1,8 @@
 .vs/
+.artifacts/
+.release-check/
+.tmp-template/
+.codex-remote-attachments/
 .vscode/
 **/bin/
 **/obj/

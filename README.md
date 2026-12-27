@@ -37,7 +37,9 @@ In the Git stack's deploy options, enable **Build images on deploy**. Dockhand k
 
 ### Reverse proxy
 
-YALA expects TLS to terminate at the reverse proxy. For Caddy:
+YALA expects TLS to terminate at the reverse proxy. Set `YALA_TRUSTED_PROXIES` in the Compose environment to the IP address of the proxy as seen by the container. A same-host proxy may appear as the Docker bridge gateway. For multiple possible immediate peers, provide a comma-separated list of their stable IP addresses. Only trust peers that overwrite `X-Forwarded-Proto` and restrict direct access to the container. Loopback is trusted by default. Verify that setup and login return to the HTTPS origin. See [ASP.NET Core proxy configuration](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0).
+
+For Caddy, use the following configuration.
 
 ```caddyfile
 lists.example.com {
@@ -75,7 +77,7 @@ Database migrations run as part of startup. Keep the same `yala-data` volume bet
 
 ## Local development
 
-Requirements: .NET 10 SDK.
+Use a serviced .NET 10 SDK and ASP.NET Core runtime (10.0.16 or newer in the 10.0 line). Rebuild container images with fresh base images when upgrading.
 
 ```sh
 dotnet tool restore
@@ -111,16 +113,18 @@ Older queued changes without household/user metadata are retained with a notice 
 
 List requests from the current client can be retried safely after a response is lost. A queued **Clear checked** only clears rows that are still checked as they were when you pressed it. Older saved clear requests need to be reviewed and cleared again from the list.
 
+Open the list online before shopping offline. Adds, quantity changes, store assignment, checks, removals, and clearing the cart appear locally and survive a reload once the app and list have been cached. Reconnecting resolves typed names against the household catalog, so an alias or barcode may merge with an existing row. Quantity changes apply to the current shared quantity. Checking and unchecking set an explicit state. If someone removed the item, review the rejected change before adding it again. Sync every household before logging out. Logging out discards pending changes on this device.
+
 ## What works today
 
 - Initial local account and household setup, login, logout, and remember-me.
-- Administrator-only account creation, password reset, and guarded account deletion.
+- Administrator-only account creation with optional household access, password reset, and guarded account deletion. Select your account initial to change your own password or manage two-factor authentication.
 - Multiple independent households, a visible household switcher, a separately saved default, household member management, rename/archive/restore, and per-household category settings.
 - Quick add, search, favorites, recent and frequent purchases, fractional quantities, checked items, and clear-checked purchase history.
 - Catalog editing, categories, favorites, archive/restore, aliases, exact product variants, multiple barcodes, optional item/product images, and camera/manual barcode lookup.
 - Household-specific stores with dedicated detail pages, custom ordering, generic and variant-specific offers, aisle notes, and preserved manual price history with last and average prices.
 - Items and Stores list views without duplicating shopping-list rows. Store assignment remains separate from store availability.
-- Offline list snapshots, household-scoped queued changes, and reconnection sync.
+- Offline list editing, household-scoped queued changes, and reconnection sync.
 
 Images are limited to JPEG, PNG, or WebP files up to 4 MB. Camera scanning requires HTTPS (or localhost), camera permission, and a browser with camera access; manual barcode entry is always available. Product lookup queries the four Open Facts databases and UPCitemdb, then merges the richest available result. Lookup services receive the barcode and the server's public IP address.
 

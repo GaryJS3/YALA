@@ -1,6 +1,7 @@
 @inject ApiClient Api
 @inject ClientState State
 @inject NavigationManager Navigation
+@implements IDisposable
 
 @if (error is not null) { <span class="notice error" role="alert">@error</span> }
 
@@ -8,7 +9,11 @@
 {
     <label class="household-switcher">
         <span class="switcher-caption">CURRENT LIST</span>
-        @if (households.Count > 1)
+        @if (State.IsOffline)
+        {
+            <span>@State.CurrentHouseholdName</span>
+        }
+        else if (households.Count > 1)
         {
             <select aria-label="Current household" value="@(State.CurrentHouseholdId?.ToString() ?? "")" @onchange="SwitchHouseholdAsync">
                 @foreach (var household in households)
@@ -34,22 +39,25 @@ else if (householdsLoaded)
 }
 
 @code {
-    private List<HouseholdChoice> households = [];
-    private bool householdsLoaded;
+    private IReadOnlyList<HouseholdChoice> households => State.Households ?? [];
+    private bool householdsLoaded => State.Households is not null;
     private string? error;
 
     protected override async Task OnInitializedAsync()
     {
+        State.Changed += Refresh;
+        if (householdsLoaded) return;
         try
         {
             var snapshot = await Api.GetHouseholdsAsync();
-            households = snapshot.Items;
-            State.SetHousehold(snapshot.Current);
-            householdsLoaded = true;
+            if (!householdsLoaded) State.SetHouseholds(snapshot);
         }
         catch (Exception ex) when (OfflineSyncService.IsConnectionFailure(ex)) { }
         catch (Exception ex) { error = ex.Message; }
     }
+
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+    public void Dispose() => State.Changed -= Refresh;
 
     private async Task SwitchHouseholdAsync(ChangeEventArgs args)
     {

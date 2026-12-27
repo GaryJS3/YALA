@@ -78,6 +78,20 @@ public static class YalaApiEndpoints
         secured.MapPost("/households/restore", RestoreHouseholdAsync);
 
         secured.MapGet("/list", GetListAsync);
+        secured.MapPost("/list/edit", async (OfflineListEdit command, HttpContext http, HouseholdService households, ShoppingListService lists, CancellationToken ct) =>
+        {
+            await SelectHouseholdAsync(http, households, ct);
+            return Results.Ok(await lists.EditAsync(command, GetOperationId(http) ?? throw new ArgumentException("A saved edit needs an operation ID."), ct));
+        });
+        secured.MapPost("/list/snapshot", async (ListSnapshotRequest command, HttpContext http, HouseholdService households, ShoppingListService lists, StoreService stores, CancellationToken ct) =>
+        {
+            await SelectHouseholdAsync(http, households, ct);
+            if (command.Operations is null) throw new ArgumentException("Identify the saved operations.");
+            var snapshot = await lists.GetSnapshotAsync(command.Operations, ct);
+            // Store presentation is independent of the atomic row/receipt snapshot.
+            var storeRows = await stores.GetStoresAsync(ct);
+            return Results.Ok(new { snapshot.Rows, snapshot.AppliedOperations, Stores = storeRows });
+        });
         secured.MapGet("/list/suggestions", GetSuggestionsAsync);
         secured.MapPost("/list/add", AddListItemAsync);
         secured.MapPost("/list/quick-add", QuickAddAsync);
@@ -358,8 +372,15 @@ public static class YalaApiEndpoints
 
     private static async Task<IResult> LookupProductAsync(string barcode, ProductLookupService lookup, CancellationToken cancellationToken)
     {
-        var result = await lookup.LookupAsync(barcode, cancellationToken);
-        return result is null ? Results.NotFound() : Results.Ok(result);
+        try
+        {
+            var result = await lookup.LookupAsync(barcode, cancellationToken);
+            return result is null ? Results.NotFound() : Results.Ok(result);
+        }
+        catch (ProductLookupUnavailableException)
+        {
+            return Results.Json("Product lookup is temporarily unavailable. Try again later or enter the details manually.", statusCode: 503);
+        }
     }
 
     private static async Task<IResult> UploadItemImageAsync(Guid id, IFormFile file, HouseholdService households, ImageService images, HttpContext http, CancellationToken cancellationToken)

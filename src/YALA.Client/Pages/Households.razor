@@ -15,6 +15,9 @@
     </div>
 </section>
 
+@if (!string.IsNullOrWhiteSpace(message)) { <p class="notice" role="status">@message</p> }
+@if (!string.IsNullOrWhiteSpace(error)) { <p class="notice error" role="alert">@error <button class="text-button" @onclick="ReloadAsync">Reload households</button></p> }
+
 @if (current is not null)
 {
     <section class="household-settings-card content-card">
@@ -22,6 +25,7 @@
             <div class="household-emblem" aria-hidden="true">⌂</div>
             <div><p class="eyebrow">CURRENT HOUSEHOLD</p><h2>@current.Name</h2></div>
             @if (households.FirstOrDefault(x => x.Id == current.Id)?.IsDefault == true) { <span class="default-badge">Your default</span> }
+            else { <button type="button" class="button button-outline" @onclick="() => MakeDefaultAsync(current.Id)">Make default</button> }
         </div>
         <div class="members-heading"><h3>People with access</h3><span>@members.Count</span></div>
         <div class="member-list">
@@ -79,10 +83,7 @@
     </section>
 }
 
-@if (!string.IsNullOrWhiteSpace(message)) { <p class="notice">@message</p> }
-@if (!string.IsNullOrWhiteSpace(error)) { <p class="notice error">@error</p> }
-
-<div class="section-heading"><h2>Other households</h2></div>
+@if (households.Any(x => x.Id != current?.Id)) { <div class="section-heading"><h2>Other households</h2></div> }
 <section class="household-grid">
     @foreach (var option in households.Where(x => x.Id != current?.Id))
     {
@@ -129,14 +130,21 @@
     private string householdName = string.Empty;
     private string categoryName = string.Empty;
     private Guid? editingCategoryId;
-    private bool confirmArchive;
+    private bool confirmArchive, creating;
     private string newHouseholdName = string.Empty;
     private string memberUserName = string.Empty;
     private bool isAdministrator;
     private string? message;
     private string? error;
 
-    protected override async Task OnInitializedAsync() => await LoadAsync();
+    protected override Task OnInitializedAsync() => ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        error = message = null;
+        try { await LoadAsync(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
 
     private async Task LoadAsync()
     {
@@ -144,8 +152,13 @@
         isAdministrator = session?.IsAdministrator == true;
         var snapshot = session?.Households ?? new();
         households = snapshot.Items;
+        if (current?.Id != snapshot.Current?.Id)
+        {
+            CancelCategoryEdit();
+            confirmArchive = false;
+            memberUserName = "";
+        }
         current = snapshot.Current;
-        State.SetHousehold(current);
         var settings = current is null ? new HouseholdSettings() : await Api.GetHouseholdSettingsAsync();
         members = settings.Members;
         availableUserNames = settings.AvailableUserNames;
@@ -157,7 +170,7 @@
 
     private async Task SwitchAsync(Guid id)
     {
-        try { await Api.SwitchHouseholdAsync(id); Navigation.NavigateTo("/households", forceLoad: true); }
+        try { await Api.SwitchHouseholdAsync(id); Navigation.NavigateTo("/", forceLoad: true); }
         catch (Exception ex) { error = ex.Message; }
     }
     private async Task MakeDefaultAsync(Guid id)
@@ -211,13 +224,16 @@
 
     private async Task CreateHouseholdAsync()
     {
+        if (creating) return;
+        creating = true;
         try
         {
             var id = await Api.CreateHouseholdAsync(newHouseholdName, households.Count == 0);
             if (id is Guid householdId) await Api.SwitchHouseholdAsync(householdId);
             newHouseholdName = string.Empty; error = null; message = "Your new household is ready."; await LoadAsync();
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ApiException or HttpRequestException) { error = ex.Message; }
+        catch (Exception ex) { error = ex.Message; }
+        finally { creating = false; }
     }
 
     private async Task AddMemberAsync()

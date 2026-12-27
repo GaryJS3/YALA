@@ -15,16 +15,18 @@ This file tracks the product direction and implementation status. Update it when
 - [x] Item and store list views; store assignment remains distinct from store availability.
 - [x] Dedicated store detail pages for renaming, pausing, offers, preferred-store choices, and preserved price history.
 - [x] Shared-list refresh while visible and online, including focus and reconnection refresh.
+- [x] Editable offline list rows, including items added offline, with retry-safe synchronization.
 - [x] Reverse-proxy deployment guidance, backup/restore steps, and Dockhand Git-stack deployment notes.
 - [x] Focused automated tests for shopping-list and household isolation.
 
 ## Next up
 
-See [the November 6 application review](REVIEW-2026-11-06.md) for the latest fixes, validation evidence, and follow-up opportunities.
+See [the production readiness review](PRODUCTION-REVIEW.md) for the latest fixes, validation evidence, and remaining release checks. The [November 6 review](REVIEW-2026-11-06.md) covers the earlier baseline.
 
 - [ ] Add broader service and UI acceptance coverage for account setup, household switching/default selection, catalog search and aliases, repeated adds, check/clear purchase history, stores, and prices.
 - [ ] Add explicit cross-household isolation coverage for catalog, variants, barcodes, stores/offers, prices, purchase history, favorites, and notifications.
-- [ ] Verify production deployment and upgrade/restore procedures against a real Docker host, including reverse-proxy WebSocket behavior.
+- [x] Check a local production Docker image, persistent volume upgrade, and isolated restore.
+- [ ] Verify HTTPS, account cookies, camera access and offline reload through the production reverse proxy.
 
 ## Planned backlog
 

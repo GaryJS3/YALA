@@ -19,6 +19,110 @@ namespace YALA.Tests;
 
 public sealed class ActiveClientApiTests
 {
+    [Theory]
+    [InlineData("192.0.2.17", "https")]
+    [InlineData("::ffff:192.0.2.17", "https")]
+    [InlineData("192.0.2.18", "http")]
+    public async Task Forwarded_scheme_is_only_accepted_from_a_trusted_proxy(string peer, string expected)
+    {
+        await using var app = new TestApplication();
+        var context = await app.Server.SendAsync(request =>
+        {
+            request.Connection.RemoteIpAddress = IPAddress.Parse(peer);
+            request.Request.Method = "GET";
+            request.Request.Scheme = "http";
+            request.Request.Path = "/health";
+            request.Request.Headers["X-Forwarded-Proto"] = "https";
+        });
+        Assert.Equal(200, context.Response.StatusCode);
+        Assert.Equal(expected, context.Request.Scheme);
+    }
+
+    [Fact]
+    public async Task Offline_add_and_dependent_edits_merge_with_a_shared_row_and_clear_only_once()
+    {
+        await using var app = new TestApplication();
+        using var http = app.CreateAuthenticatedClient("alice");
+        var (home, milk) = await app.SeedAsync();
+        var storage = new BrowserStorage();
+        var state = new ClientState();
+        var api = new ApiClient(http, state, storage);
+        var queue = new OfflineQueue(storage);
+        var sync = new OfflineSyncService(api, queue, state);
+        await api.GetSessionAsync();
+        var empty = await api.GetListAsync();
+        await api.AddItemAsync(milk);
+        var serverRow = Assert.Single((await api.GetListAsync()).Rows);
+        QueuedMutation Edit(OfflineListEdit edit) => new()
+        {
+            UserId = "alice", HouseholdId = home, Uri = OfflineListProjection.EditUri,
+            BodyJson = System.Text.Json.JsonSerializer.Serialize(edit)
+        };
+        var add = Edit(new("add", CatalogItemId: milk, Name: "Milk"));
+        var target = new ListTarget(add.OperationId, true);
+        var quantity = Edit(new("quantity", target, Amount: 0.5m));
+        var timestamp = DateTimeOffset.UtcNow;
+        var check = Edit(new("check", target, IsChecked: true, CheckedAt: timestamp));
+        foreach (var mutation in new[] { add, quantity, check }) await queue.EnqueueAsync(mutation);
+        var local = Assert.Single(OfflineListProjection.Apply(empty, await queue.GetAsync()));
+        Assert.True(local.IsChecked);
+        Assert.Equal(1.5m, local.Quantity);
+        Assert.Empty(empty.Rows);
+
+        // The server received the addition but the browser lost the response.
+        await api.SendQueuedAsync(add);
+        var halfway = await sync.GetSnapshotAsync();
+        Assert.Equal(serverRow.Id, halfway.AppliedOperations[add.OperationId]);
+        var projected = Assert.Single(OfflineListProjection.Apply(halfway, await queue.GetAsync()));
+        Assert.Equal(2.5m, projected.Quantity);
+        Assert.True(projected.IsChecked);
+        await sync.FlushAsync();
+        var synced = await sync.GetSnapshotAsync();
+        Assert.Equal(3, synced.AppliedOperations.Count);
+        Assert.Equal(projected.Quantity, Assert.Single(synced.Rows).Quantity);
+        Assert.Equal(3, (await queue.GetAsync()).Count);
+        await sync.AcknowledgeAsync(synced);
+        Assert.Empty(await queue.GetAsync());
+
+        var clear = Edit(new("clear", Rows: [new(target, timestamp)]));
+        await api.SendQueuedAsync(clear);
+        await api.SendQueuedAsync(clear);
+        Assert.Empty((await api.GetListAsync()).Rows);
+        Assert.Equal(1, Assert.Single(await api.GetSuggestionsAsync("Milk")).PurchaseCount);
+    }
+
+    [Fact]
+    public async Task Offline_receipts_do_not_cross_households_and_stale_clears_preserve_new_checks()
+    {
+        await using var app = new TestApplication();
+        using var http = app.CreateAuthenticatedClient("alice");
+        var (home, _) = await app.SeedAsync();
+        var (other, _) = await app.SeedHouseholdAsync("alice", "Other");
+        var api = new ApiClient(http, new ClientState(), new BrowserStorage());
+        await api.GetSessionAsync();
+        await api.SwitchHouseholdAsync(home);
+        var add = new QueuedMutation
+        {
+            UserId = "alice", HouseholdId = home, Uri = OfflineListProjection.EditUri,
+            BodyJson = System.Text.Json.JsonSerializer.Serialize(new OfflineListEdit("add", Name: "Bread"))
+        };
+        await api.SendQueuedAsync(add);
+        var row = Assert.Single((await api.GetListAsync()).Rows);
+        await api.ToggleAsync(row.Id);
+        var stale = new OfflineCheckedRow(new(add.OperationId, true), DateTimeOffset.UtcNow.AddDays(-1));
+        var clear = new QueuedMutation
+        {
+            UserId = "alice", HouseholdId = home, Uri = OfflineListProjection.EditUri,
+            BodyJson = System.Text.Json.JsonSerializer.Serialize(new OfflineListEdit("clear", Rows: [stale]))
+        };
+        await api.SendQueuedAsync(clear);
+        Assert.True(Assert.Single((await api.GetListAsync()).Rows).IsChecked);
+        await api.SwitchHouseholdAsync(other);
+        Assert.Empty((await api.GetListSnapshotAsync([add.OperationId])).AppliedOperations);
+        clear.HouseholdId = other;
+        await Assert.ThrowsAsync<ApiException>(() => api.SendQueuedAsync(clear));
+    }
+
     [Fact]
     public async Task Concurrent_replay_applies_a_list_operation_once_and_returns_the_original_result()
     {
@@ -129,6 +233,9 @@ public sealed class ActiveClientApiTests
         }));
         Assert.Equal(HttpStatusCode.Forbidden, error.StatusCode);
         state.SetHousehold(new HouseholdChoice { Id = household });
+        var staleRead = await Assert.ThrowsAsync<ApiException>(() => api.GetListAsync());
+        Assert.Equal(HttpStatusCode.Forbidden, staleRead.StatusCode);
+        Assert.Equal("alice", (await api.GetSessionAsync())!.UserId);
         Assert.Empty((await api.GetListAsync()).Rows);
     }
 
@@ -437,6 +544,7 @@ public sealed class ActiveClientApiTests
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Testing");
+            builder.UseSetting("YALA_TRUSTED_PROXIES", "192.0.2.17");
             builder.ConfigureServices(services =>
             {
                 services.RemoveAll<DbContextOptions<ApplicationDbContext>>();

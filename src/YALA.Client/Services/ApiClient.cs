@@ -18,14 +18,15 @@ public sealed class ApiClient(HttpClient http, ClientState state, IJSRuntime js)
         if (response.StatusCode == HttpStatusCode.Unauthorized)
         {
             state.SetUser(null);
-            state.SetHousehold(null);
+            state.SetHouseholds(new());
+            await js.InvokeVoidAsync("localStorage.removeItem", "yala.session");
             await js.InvokeVoidAsync("sessionStorage.removeItem", "yala.household");
             return null;
         }
         await EnsureSuccessAsync(response, cancellationToken);
         var session = await response.Content.ReadFromJsonAsync<SessionSnapshot>(JsonOptions, cancellationToken);
         state.SetUser(session?.UserId);
-        state.SetHousehold(session?.Households.Current);
+        state.SetHouseholds(session?.Households ?? new());
         if (session?.Households.Current is { } current)
             await js.InvokeVoidAsync("sessionStorage.setItem", "yala.household", current.Id.ToString());
         else
@@ -35,6 +36,9 @@ public sealed class ApiClient(HttpClient http, ClientState state, IJSRuntime js)
 
     public async Task<ListSnapshot> GetListAsync(CancellationToken cancellationToken = default) =>
         await GetAsync<ListSnapshot>("api/list", cancellationToken) ?? new();
+
+    public async Task<ListSnapshot> GetListSnapshotAsync(IReadOnlyList<Guid> operations, CancellationToken cancellationToken = default) =>
+        await SendForAsync<ListSnapshot>(HttpMethod.Post, "api/list/snapshot", new ListSnapshotRequest(operations), cancellationToken) ?? new();
 
     public async Task<IReadOnlyList<QuickAddChoice>> GetSuggestionsAsync(string? query, CancellationToken cancellationToken = default) =>
         await GetAsync<List<QuickAddChoice>>($"api/list/suggestions?query={Uri.EscapeDataString(query ?? string.Empty)}", cancellationToken) ?? [];
@@ -112,8 +116,14 @@ public sealed class ApiClient(HttpClient http, ClientState state, IJSRuntime js)
     public Task SetItemStoreAvailabilityAsync(Guid itemId, Guid storeId, bool available, CancellationToken cancellationToken = default) =>
         SendAsync(HttpMethod.Post, "api/catalog/store", new ItemStoreCommand(itemId, storeId, available), cancellationToken);
 
-    public async Task<ProductLookupResult?> LookupProductAsync(string barcode, CancellationToken cancellationToken = default) =>
-        await GetAsync<ProductLookupResult>($"api/products/lookup/{Uri.EscapeDataString(barcode)}", cancellationToken, allowNotFound: true);
+    public async Task<ProductLookupResult?> LookupProductAsync(string barcode, CancellationToken cancellationToken = default)
+    {
+        try { return await GetAsync<ProductLookupResult>($"api/products/lookup/{Uri.EscapeDataString(barcode)}", cancellationToken, allowNotFound: true); }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.ServiceUnavailable)
+        {
+            throw new ApiException(ex.StatusCode, "Product lookup is temporarily unavailable. Try again later or enter the details manually.");
+        }
+    }
 
     public Task UploadItemImageAsync(Guid id, IBrowserFile file, CancellationToken cancellationToken = default) =>
         UploadImageAsync($"api/images/items/{id}", file, cancellationToken);
@@ -253,6 +263,8 @@ public sealed class ApiClient(HttpClient http, ClientState state, IJSRuntime js)
 
     private async Task AddHouseholdHeaderAsync(HttpRequestMessage request)
     {
+        if (state.UserId is not null && request.RequestUri?.OriginalString != "api/session")
+            request.Headers.Add("X-Yala-User", state.UserId);
         if (state.CurrentHouseholdId is null)
         {
             var stored = await js.InvokeAsync<string?>("sessionStorage.getItem", "yala.household");

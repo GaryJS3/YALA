@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace YALA.Services;
 
-public sealed record ProductLookupResult(string Barcode, string? Name, string? Brand, string? Size, string? Description, string? ImageUrl, IReadOnlyList<string> Sources);
+public sealed record ProductLookupResult(string Barcode, string? Name, string? Brand, string? Size, string? Description, string? ImageUrl, IReadOnlyList<string> Sources, IReadOnlyList<string>? UnavailableSources = null);
 
 public sealed class ProductLookupService(IHttpClientFactory httpClientFactory, ILogger<ProductLookupService> logger)
 {
@@ -15,7 +15,10 @@ public sealed class ProductLookupService(IHttpClientFactory httpClientFactory, I
         var openFactsTask = TryOpenFactsAsync(cleanBarcode, cancellationToken);
         var upcItemDbTask = TryUpcItemDbAsync(cleanBarcode, cancellationToken);
         await Task.WhenAll(openFactsTask, upcItemDbTask);
-        var candidates = new[] { await openFactsTask, await upcItemDbTask }.OfType<Candidate>().ToArray();
+        var results = new[] { await openFactsTask, await upcItemDbTask };
+        var unavailable = results.Where(x => x.Unavailable).Select(x => x.Source).ToArray();
+        var candidates = results.Select(x => x.Product).OfType<Candidate>().ToArray();
+        if (candidates.Length == 0 && unavailable.Length > 0) throw new ProductLookupUnavailableException();
         if (candidates.Length == 0) return null;
 
         var richest = candidates.MaxBy(Score)!;
@@ -25,47 +28,47 @@ public sealed class ProductLookupService(IHttpClientFactory httpClientFactory, I
             First(richest.Size, candidates.Select(x => x.Size)),
             First(richest.Description, candidates.Select(x => x.Description)),
             First(richest.ImageUrl, candidates.Select(x => x.ImageUrl)),
-            candidates.Select(x => x.Source).Distinct(StringComparer.Ordinal).ToArray());
+            candidates.Select(x => x.Source).Distinct(StringComparer.Ordinal).ToArray(), unavailable);
     }
 
-    private async Task<Candidate?> TryOpenFactsAsync(string barcode, CancellationToken cancellationToken)
+    private async Task<ProviderResult> TryOpenFactsAsync(string barcode, CancellationToken cancellationToken)
     {
         try
         {
             var client = httpClientFactory.CreateClient("OpenFacts");
             using var response = await client.GetAsync($"api/v3/product/{Uri.EscapeDataString(barcode)}?product_type=all&fields=code,product_name,brands,quantity,generic_name,image_front_url,product_type", cancellationToken);
-            if (response.StatusCode == HttpStatusCode.NotFound) return null;
+            if (response.StatusCode == HttpStatusCode.NotFound) return new(null, false, "Open Facts");
             response.EnsureSuccessStatusCode();
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
             using var json = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-            if (!json.RootElement.TryGetProperty("product", out var product)) return null;
-            return new Candidate(Text(product, "product_name"), Text(product, "brands"), Text(product, "quantity"), Text(product, "generic_name"), Text(product, "image_front_url"), ProductTypeSource(Text(product, "product_type")));
+            if (!json.RootElement.TryGetProperty("product", out var product)) return new(null, false, "Open Facts");
+            return new(new Candidate(Text(product, "product_name"), Text(product, "brands"), Text(product, "quantity"), Text(product, "generic_name"), Text(product, "image_front_url"), ProductTypeSource(Text(product, "product_type"))), false, "Open Facts");
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is (HttpRequestException or JsonException or TaskCanceledException or InvalidOperationException))
         {
             logger.LogWarning(ex, "Open Facts lookup failed for barcode {Barcode}", barcode);
-            return null;
+            return new(null, true, "Open Facts");
         }
     }
 
-    private async Task<Candidate?> TryUpcItemDbAsync(string barcode, CancellationToken cancellationToken)
+    private async Task<ProviderResult> TryUpcItemDbAsync(string barcode, CancellationToken cancellationToken)
     {
         try
         {
             var client = httpClientFactory.CreateClient("UPCitemdb");
             using var response = await client.GetAsync($"prod/trial/lookup?upc={Uri.EscapeDataString(barcode)}", cancellationToken);
-            if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests) return null;
+            if (response.StatusCode == HttpStatusCode.NotFound) return new(null, false, "UPCitemdb");
             response.EnsureSuccessStatusCode();
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
             using var json = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-            if (!json.RootElement.TryGetProperty("items", out var items) || items.GetArrayLength() == 0) return null;
+            if (!json.RootElement.TryGetProperty("items", out var items) || items.GetArrayLength() == 0) return new(null, false, "UPCitemdb");
             var product = items[0];
-            return new Candidate(Text(product, "title"), Text(product, "brand"), Text(product, "size"), Text(product, "description"), FirstArrayValue(product, "images"), "UPCitemdb");
+            return new(new Candidate(Text(product, "title"), Text(product, "brand"), Text(product, "size"), Text(product, "description"), FirstArrayValue(product, "images"), "UPCitemdb"), false, "UPCitemdb");
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is (HttpRequestException or JsonException or TaskCanceledException or InvalidOperationException))
         {
             logger.LogWarning(ex, "UPCitemdb lookup failed for barcode {Barcode}", barcode);
-            return null;
+            return new(null, true, "UPCitemdb");
         }
     }
 
@@ -79,5 +82,8 @@ public sealed class ProductLookupService(IHttpClientFactory httpClientFactory, I
     private static string? First(string? preferred, IEnumerable<string?> alternatives) => !string.IsNullOrWhiteSpace(preferred) ? preferred : alternatives.FirstOrDefault(x => !string.IsNullOrWhiteSpace(x));
     private static int Score(Candidate candidate) => new[] { candidate.Name, candidate.Brand, candidate.Size, candidate.Description, candidate.ImageUrl }.Count(x => !string.IsNullOrWhiteSpace(x));
     private static string ProductTypeSource(string? productType) => productType switch { "beauty" => "Open Beauty Facts", "petfood" => "Open Pet Food Facts", "product" => "Open Products Facts", _ => "Open Food Facts" };
+    private sealed record ProviderResult(Candidate? Product, bool Unavailable, string Source);
     private sealed record Candidate(string? Name, string? Brand, string? Size, string? Description, string? ImageUrl, string Source);
 }
+
+public sealed class ProductLookupUnavailableException : Exception;

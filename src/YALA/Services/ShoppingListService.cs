@@ -8,7 +8,7 @@ namespace YALA.Services;
 
 public sealed record PriceSummary(decimal? Last, decimal? Average);
 
-public sealed class ShoppingListService(
+public sealed partial class ShoppingListService(
     IDbContextFactory<ApplicationDbContext> dbContextFactory,
     HouseholdService householdService,
     ShoppingListChangeNotifier notifier)
@@ -17,6 +17,11 @@ public sealed class ShoppingListService(
     {
         var household = await RequireHouseholdAsync(cancellationToken);
         await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
+        return await GetRowsCoreAsync(db, household, cancellationToken);
+    }
+
+    private static async Task<IReadOnlyList<ShoppingListRow>> GetRowsCoreAsync(ApplicationDbContext db, CurrentHouseholdContext household, CancellationToken cancellationToken)
+    {
         var rows = await db.ShoppingListItems
             .AsNoTracking()
             .Where(x => x.HouseholdId == household.HouseholdId)
@@ -108,6 +113,7 @@ public sealed class ShoppingListService(
                 x.Id,
                 x.Name,
                 x.IsFavorite,
+                x.DefaultQuantity,
                 MatchRank = string.IsNullOrWhiteSpace(trimmed) ? 0
                     : x.Variants.Any(v => !v.IsArchived && v.Barcodes.Any(b => b.Barcode == trimmed)) ? 0
                     : x.Name.ToLower() == trimmed.ToLower() ? 1
@@ -129,7 +135,7 @@ public sealed class ShoppingListService(
             .Take(12)
             .ToListAsync(cancellationToken);
 
-        return matches.Select(x => new QuickAddChoice(x.Id, x.Name, x.IsFavorite, x.LastPurchased, x.PurchaseCount)).ToArray();
+        return matches.Select(x => new QuickAddChoice(x.Id, x.Name, x.IsFavorite, x.LastPurchased, x.PurchaseCount, x.DefaultQuantity)).ToArray();
     }
 
     public Task AddAsync(Guid catalogItemId, CancellationToken cancellationToken = default, Guid? operationId = null) =>
@@ -139,70 +145,58 @@ public sealed class ShoppingListService(
                 x => x.Id == catalogItemId && x.HouseholdId == household.HouseholdId && !x.IsArchived,
                 cancellationToken) ?? throw new InvalidOperationException("That item is not in this household's catalog.");
 
-            var row = await db.ShoppingListItems.SingleOrDefaultAsync(
-                x => x.HouseholdId == household.HouseholdId && x.CatalogItemId == item.Id,
-                cancellationToken);
-            if (row is null)
-            {
-                row = new ShoppingListItem
-                {
-                    HouseholdId = household.HouseholdId,
-                    CatalogItemId = item.Id,
-                    Quantity = item.DefaultQuantity,
-                    AddedByUserId = household.UserId
-                };
-                db.ShoppingListItems.Add(row);
-            }
-            else
-            {
-                row.Quantity = AddQuantity(row.Quantity, item.DefaultQuantity);
-                row.IsChecked = false;
-                row.CheckedAt = null;
-            }
-
+            await AddRowAsync(db, household, item, null, cancellationToken);
             return true;
         }, cancellationToken);
 
     public Task<Guid> QuickAddAsync(string name, CancellationToken cancellationToken = default, Guid? operationId = null) =>
         ApplyAsync(nameof(QuickAddAsync), operationId, async (db, household) =>
         {
-            var normalized = name?.Trim() ?? "";
-            if (normalized.Length is < 1 or > 120)
-            {
-                throw new ArgumentException("Item names must be between 1 and 120 characters.", nameof(name));
-            }
-
-            var term = normalized.ToLower();
-            var item = await db.CatalogItems.FirstOrDefaultAsync(
-                x => x.HouseholdId == household.HouseholdId && !x.IsArchived
-                    && (x.Name.ToLower() == term
-                        || x.Aliases.Any(a => a.Alias.ToLower() == term)
-                        || x.Variants.Any(v => !v.IsArchived && (v.Name.ToLower() == term || v.Barcodes.Any(b => b.Barcode == normalized)))),
-                cancellationToken);
-            var row = item is not null
-                ? await db.ShoppingListItems.SingleOrDefaultAsync(x => x.HouseholdId == household.HouseholdId && x.CatalogItemId == item.Id, cancellationToken)
-                : await db.ShoppingListItems.SingleOrDefaultAsync(x => x.HouseholdId == household.HouseholdId && x.CatalogItemId == null && x.CustomName != null && x.CustomName.ToLower() == term, cancellationToken);
-            if (row is null)
-            {
-                row = new ShoppingListItem
-                {
-                    HouseholdId = household.HouseholdId,
-                    CatalogItemId = item?.Id,
-                    CustomName = item is null ? normalized : null,
-                    Quantity = item?.DefaultQuantity ?? 1,
-                    AddedByUserId = household.UserId
-                };
-                db.ShoppingListItems.Add(row);
-            }
-            else
-            {
-                row.Quantity = AddQuantity(row.Quantity, item?.DefaultQuantity ?? 1);
-                row.IsChecked = false;
-                row.CheckedAt = null;
-            }
-
-            return item?.Id ?? row.Id;
+            var row = await AddByNameAsync(db, household, name, cancellationToken);
+            return row.CatalogItemId ?? row.Id;
         }, cancellationToken);
+
+    private static async Task<ShoppingListItem> AddByNameAsync(ApplicationDbContext db, CurrentHouseholdContext household,
+        string? name, CancellationToken ct)
+    {
+        var normalized = name?.Trim() ?? "";
+        if (normalized.Length is < 1 or > 120)
+            throw new ArgumentException("Item names must be between 1 and 120 characters.", nameof(name));
+
+        var term = normalized.ToLowerInvariant();
+        var item = await db.CatalogItems.FirstOrDefaultAsync(
+            x => x.HouseholdId == household.HouseholdId && !x.IsArchived
+                && (x.Name.ToLower() == term || x.Aliases.Any(a => a.Alias.ToLower() == term)
+                    || x.Variants.Any(v => !v.IsArchived && (v.Name.ToLower() == term || v.Barcodes.Any(b => b.Barcode == normalized)))), ct);
+        return await AddRowAsync(db, household, item, normalized, ct);
+    }
+
+    private static async Task<ShoppingListItem> AddRowAsync(ApplicationDbContext db, CurrentHouseholdContext household,
+        CatalogItem? item, string? name, CancellationToken ct)
+    {
+        var list = db.ShoppingListItems.Where(x => x.HouseholdId == household.HouseholdId);
+        var term = name?.ToLowerInvariant();
+        var row = item is not null
+            ? await list.SingleOrDefaultAsync(x => x.CatalogItemId == item.Id, ct)
+            : await list.SingleOrDefaultAsync(x => x.CatalogItemId == null && x.CustomName != null && x.CustomName.ToLower() == term, ct);
+        var amount = item?.DefaultQuantity ?? 1;
+        if (row is null)
+        {
+            row = new ShoppingListItem
+            {
+                HouseholdId = household.HouseholdId, CatalogItemId = item?.Id,
+                CustomName = item is null ? name : null, Quantity = amount, AddedByUserId = household.UserId
+            };
+            db.ShoppingListItems.Add(row);
+        }
+        else
+        {
+            row.Quantity = AddQuantity(row.Quantity, amount);
+            row.IsChecked = false;
+            row.CheckedAt = null;
+        }
+        return row;
+    }
 
     public Task ToggleCheckedAsync(Guid shoppingListItemId, CancellationToken cancellationToken = default, Guid? operationId = null) =>
         MutateRowAsync(nameof(ToggleCheckedAsync), operationId, shoppingListItemId, (db, row) =>
@@ -234,39 +228,43 @@ public sealed class ShoppingListService(
         }, cancellationToken);
 
     public Task<int> ClearCheckedAsync(CancellationToken cancellationToken = default, Guid? operationId = null, IReadOnlyList<CheckedListRow>? rows = null) =>
-        ApplyAsync(nameof(ClearCheckedAsync), operationId, async (db, household) =>
+        ApplyAsync(nameof(ClearCheckedAsync), operationId,
+            (db, household) => ClearRowsAsync(db, household, rows, cancellationToken), cancellationToken);
+
+    private static async Task<int> ClearRowsAsync(ApplicationDbContext db, CurrentHouseholdContext household,
+        IReadOnlyList<CheckedListRow>? rows, CancellationToken cancellationToken)
+    {
+        var query = db.ShoppingListItems.Where(x => x.HouseholdId == household.HouseholdId && x.IsChecked);
+        if (rows is not null)
         {
-            var query = db.ShoppingListItems.Where(x => x.HouseholdId == household.HouseholdId && x.IsChecked);
-            if (rows is not null)
-            {
-                var ids = rows.Select(x => x.Id).Distinct().ToArray();
-                query = query.Where(x => ids.Contains(x.Id));
-            }
+            var ids = rows.Select(x => x.Id).Distinct().ToArray();
+            query = query.Where(x => ids.Contains(x.Id));
+        }
 
-            var checkedItems = await query.ToListAsync(cancellationToken);
-            if (rows is not null)
-            {
-                var selected = rows.ToHashSet();
-                checkedItems.RemoveAll(row => !selected.Contains(new CheckedListRow(row.Id, row.CheckedAt)));
-            }
+        var checkedItems = await query.ToListAsync(cancellationToken);
+        if (rows is not null)
+        {
+            var selected = rows.ToHashSet();
+            checkedItems.RemoveAll(row => !selected.Contains(new CheckedListRow(row.Id, row.CheckedAt)));
+        }
 
-            foreach (var row in checkedItems)
+        foreach (var row in checkedItems)
+        {
+            if (row.CatalogItemId is not Guid catalogItemId) continue;
+            db.PurchaseHistory.Add(new PurchaseHistory
             {
-                if (row.CatalogItemId is not Guid catalogItemId) continue;
-                db.PurchaseHistory.Add(new PurchaseHistory
-                {
-                    HouseholdId = household.HouseholdId,
-                    CatalogItemId = catalogItemId,
-                    StoreId = row.AssignedStoreId,
-                    Quantity = row.Quantity,
-                    PurchasedAt = row.CheckedAt ?? DateTimeOffset.UtcNow,
-                    PurchasedByUserId = household.UserId
-                });
-            }
+                HouseholdId = household.HouseholdId,
+                CatalogItemId = catalogItemId,
+                StoreId = row.AssignedStoreId,
+                Quantity = row.Quantity,
+                PurchasedAt = row.CheckedAt ?? DateTimeOffset.UtcNow,
+                PurchasedByUserId = household.UserId
+            });
+        }
 
-            db.ShoppingListItems.RemoveRange(checkedItems);
-            return checkedItems.Count;
-        }, cancellationToken);
+        db.ShoppingListItems.RemoveRange(checkedItems);
+        return checkedItems.Count;
+    }
 
     private static decimal AddQuantity(decimal quantity, decimal delta)
     {

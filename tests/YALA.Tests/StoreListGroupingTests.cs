@@ -5,6 +5,19 @@ namespace YALA.Tests;
 public sealed class StoreListGroupingTests
 {
     [Fact]
+    public void StoreGroupsUseHouseholdOrderingAndLeaveUnassignedItemsLast()
+    {
+        var a = new StoreSummary { Id = Guid.NewGuid(), Name = "A", SortOrder = 1 };
+        var b = new StoreSummary { Id = Guid.NewGuid(), Name = "B", SortOrder = 0 };
+        var groups = ShoppingListGrouping.GroupRowsByStore([
+            new() { AssignedStoreId = a.Id, AssignedStoreName = a.Name },
+            new() { AssignedStoreId = b.Id, AssignedStoreName = b.Name },
+            new()
+        ], [a, b]);
+        Assert.Equal(["B", "A", "Any store"], groups.Select(g => g.Name));
+    }
+
+    [Fact]
     public void AvailableAtMultipleStores_AppearsInEveryStoreGroup()
     {
         var bjsId = Guid.NewGuid();

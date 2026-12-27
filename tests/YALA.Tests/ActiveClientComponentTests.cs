@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Web;
@@ -47,6 +48,7 @@ public sealed class ActiveClientComponentTests
         if (offline)
         {
             Assert.Contains("Offline", html);
+            Assert.Contains("Mark Milk done", html);
             Assert.Contains("Milk", Assert.Single(await fixture.Queue.GetAsync()).BodyJson);
         }
         else
@@ -80,7 +82,11 @@ public sealed class ActiveClientComponentTests
                     return StubHttpHandler.Json(new ListSnapshot { Rows = removed ? [] : [row] });
                 case "/api/antiforgery":
                     return StubHttpHandler.Json(new AntiforgeryResponse { Token = "token" });
-                case "/api/list/remove":
+                case "/api/list/snapshot":
+                    if (offline) throw new HttpRequestException("Offline");
+                    var snapshotRequest = await request.Content!.ReadFromJsonAsync<ListSnapshotRequest>();
+                    return StubHttpHandler.Json(new ListSnapshot { AppliedOperations = { [Assert.Single(snapshotRequest!.Operations)] = row.Id } });
+                case "/api/list/edit":
                     await response.Task;
                     if (offline) throw new HttpRequestException("Offline");
                     removed = status == HttpStatusCode.NoContent;
@@ -153,7 +159,7 @@ public sealed class ActiveClientComponentTests
         var html = await RenderHomeAsync(fixture);
         Assert.Contains("Cached milk", html);
         Assert.Contains("Offline", html);
-        Assert.Contains("1 changes waiting", html);
+        Assert.Contains("1 change waiting", html);
     }
 
     [Fact]

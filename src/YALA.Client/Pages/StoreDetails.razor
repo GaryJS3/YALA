@@ -24,10 +24,9 @@ else
     <section class="item-hero store-hero">
         <div class="item-portrait store-portrait">
             @if (!string.IsNullOrWhiteSpace(details.Store.ImagePath)) { <ImageLightbox Src="@($"/images/{details.Store.ImagePath}")" Alt="@details.Store.Name" TriggerClass="item-portrait-image" /> } else { <span aria-hidden="true">⌂</span> }
-            @if (editing) { <label class="item-photo-action">@(string.IsNullOrWhiteSpace(details.Store.ImagePath) ? "Add logo or photo" : "Change logo or photo")<InputFile accept="image/jpeg,image/png,image/webp" OnChange="UploadStoreImageAsync" /></label> }
         </div>
         <div class="item-hero-copy"><p class="eyebrow">YOUR HOUSEHOLD STORE</p><h1>@details.Store.Name</h1><p>@details.Offers.Count item@(details.Offers.Count == 1 ? "" : "s") tracked at this store.</p><div class="item-status-line"><span class="item-status @(details.Store.IsActive ? "" : "archived")">@(details.Store.IsActive ? "Active store" : "Paused store")</span></div></div>
-        <div class="item-hero-actions">@if (!editing) { <div class="store-detail-actions"><button type="button" class="button button-primary" @onclick="BeginEdit">Edit store <span>✎</span></button><button type="button" class="button button-outline" disabled="@storeActionSaving" @onclick="ToggleActiveAsync">@(storeActionSaving ? "Saving…" : details.Store.IsActive ? "Deactivate store" : "Activate store")</button></div> } else { <span class="item-editing-state"><span class="item-editing-dot"></span> Editing</span> }</div>
+        <div class="item-hero-actions">@if (!editing) { <div class="store-detail-actions"><button type="button" class="button button-primary" @onclick="BeginEdit">Edit store <span>✎</span></button><button type="button" class="button button-outline" disabled="@storeActionSaving" @onclick="ToggleActiveAsync">@(storeActionSaving ? "Saving…" : details.Store.IsActive ? "Deactivate store" : "Activate store")</button></div> } else { <label class="item-photo-action button button-outline">@(string.IsNullOrWhiteSpace(details.Store.ImagePath) ? "Add logo or photo" : "Change logo or photo")<InputFile accept="image/jpeg,image/png,image/webp" OnChange="UploadStoreImageAsync" /></label> }</div>
     </section>
 
     @if (editing)
@@ -40,16 +39,53 @@ else
     }
 
     <section class="content-card offer-panel">
-        <div class="section-heading"><div><p class="eyebrow">WHAT YOU FIND HERE</p><h2>Items at this store</h2></div><div class="offer-panel-actions"><span class="item-section-count">@details.Offers.Count</span>@if (details.Offers.Count > 0) { @if (editingOffers) { <button type="button" class="button button-outline" @onclick="CancelOffersEdit">Cancel</button><button type="button" class="button button-primary" @onclick="FinishOffersEdit">Done</button> } else { <button type="button" class="button button-outline" @onclick="BeginOffersEdit">Edit items <span>✎</span></button> } }</div></div>
+        <div class="section-heading"><div><p class="eyebrow">WHAT YOU FIND HERE</p><h2>Items at this store</h2></div><div class="offer-panel-actions"><span class="item-section-count">@details.Offers.Count</span>@if (details.Offers.Count > 0) { @if (editingOffers) { <button type="button" class="button button-outline" @onclick="CancelOffersEdit">Cancel</button><button type="button" class="button button-primary" @onclick="FinishOffersEdit">Done</button> } else { <button type="button" class="button button-outline" disabled="@(offerSaving || offerSavingId is not null)" @onclick="BeginOffersEdit">Edit items <span>✎</span></button> } }</div></div>
         @if (details.Store.IsActive)
         {
-            <div class="offer-add-form"><div class="form-field"><label for="offer-item">Catalog item</label><select id="offer-item" value="@catalogItemId" @onchange="CatalogItemChanged"><option value="">Choose an item</option>@foreach (var item in details.CatalogItems) { <option value="@item.Id">@item.Name</option> }</select></div><div class="form-field"><label for="offer-aisle">Aisle / section</label><input id="offer-aisle" @bind="aisle" @bind:event="oninput" placeholder="Pets, aisle 4…" /></div><div class="form-field"><label for="offer-price">Price (optional)</label><input id="offer-price" @bind="priceText" @bind:event="oninput" inputmode="decimal" placeholder="0.00" /></div><button type="button" class="button button-primary offer-save" disabled="@offerSaving" @onclick="AddOfferAsync">@(offerSaving ? "Adding…" : "Add item") <span>+</span></button></div>
+            <div class="offer-add-form"><div class="form-field"><label for="offer-item">Catalog item</label><select id="offer-item" value="@catalogItemId" @onchange="CatalogItemChanged"><option value="">Choose an item</option>@foreach (var item in details.CatalogItems) { <option value="@item.Id">@item.Name</option> }</select></div><div class="form-field"><label for="offer-aisle">Aisle / section</label><input id="offer-aisle" @bind="aisle" @bind:event="oninput" placeholder="Pets, aisle 4…" /></div><div class="form-field"><label for="offer-price">Price (optional)</label><input id="offer-price" @bind="priceText" @bind:event="oninput" inputmode="decimal" placeholder="0.00" /></div><button type="button" class="button button-primary offer-save" disabled="@(offerSaving || editingOffers)" @onclick="AddOfferAsync">@(offerSaving ? "Adding…" : "Add item") <span>+</span></button></div>
         }
         else { <p class="notice">Reactivate this store to add items.</p> }
         @if (details.Offers.Count == 0) { <p class="muted-copy offer-empty">Nothing tracked here yet. Add a catalog item above; store-specific prices are optional.</p> }
         else
         {
-            <div class="data-list store-offer-list">@foreach (var offer in details.Offers) { var draft = GetOfferDraft(offer); <article class="data-row @(editingOffers ? "store-offer-edit-row" : "")" @key="offer.Id"><div class="data-row-main"><strong>@offer.ItemName</strong><small>@(offer.ProductName ?? "Any product")@(editingOffers ? "" : $" · {(offer.Aisle ?? "Aisle not noted")} · {(offer.LastPrice is decimal p ? p.ToString("C") : "No price yet")}")</small></div>@if (editingOffers) { <div class="offer-edit-field form-field"><label for="offer-location-@offer.Id">Location</label><input id="offer-location-@offer.Id" @bind="draft.Aisle" @bind:event="oninput" placeholder="Aisle or section" /></div><div class="offer-edit-field form-field"><label for="offer-price-@offer.Id">Price</label><input id="offer-price-@offer.Id" @bind="draft.PriceText" @bind:event="oninput" inputmode="decimal" placeholder="0.00" /></div><button type="button" class="button button-primary offer-row-save" disabled="@(offerSavingId is not null)" @onclick="() => SaveOfferEditAsync(offer)">@(offerSavingId == offer.Id ? "Saving…" : "Save")</button> } else { <span class="offer-last">@(offer.LastPrice is decimal last ? last.ToString("C") : "—")</span><button type="button" class="text-button remove-offer-action" @onclick="() => RemoveOfferAsync(offer.Id)">Remove</button> }</article> }</div>
+            <div class="data-list store-offer-list">
+                @foreach (var offer in details.Offers)
+                {
+                    <article class="data-row @(editingOffers ? "store-offer-edit-row" : "offer-summary")" @key="offer.Id">
+                        <div class="data-row-main">
+                            <strong><a class="catalog-item-link" href="/catalog/item/@offer.CatalogItemId">@offer.ItemName</a></strong>
+                            <small>@(offer.ProductName ?? "Any product") · @(offer.Aisle ?? "Aisle not noted")</small>
+                            @if (!editingOffers && offer.PriceHistory.Count > 0)
+                            {
+                                <details class="price-history">
+                                    <summary>Price history (@offer.PriceHistory.Count) · Avg. @offer.AveragePrice?.ToString("C")</summary>
+                                    <ol>
+                                        @foreach (var point in offer.PriceHistory)
+                                        {
+                                            <li>@point.RecordedAt.ToLocalTime().ToString("g") <strong>@point.Price.ToString("C")</strong></li>
+                                        }
+                                    </ol>
+                                </details>
+                            }
+                        </div>
+                        @if (editingOffers)
+                        {
+                            var draft = offerEdits[offer.Id];
+                            <div class="offer-edit-field form-field"><label for="offer-location-@offer.Id">Location</label><input id="offer-location-@offer.Id" @bind="draft.Aisle" @bind:event="oninput" placeholder="Aisle or section" /></div>
+                            <div class="offer-edit-field form-field"><label for="offer-price-@offer.Id">Price</label><input id="offer-price-@offer.Id" @bind="draft.PriceText" @bind:event="oninput" inputmode="decimal" placeholder="0.00" /></div>
+                            <button type="button" class="button button-primary offer-row-save" disabled="@(offerSavingId is not null)" @onclick="() => SaveOfferEditAsync(offer)">@(offerSavingId == offer.Id ? "Saving…" : "Save")</button>
+                        }
+                        else
+                        {
+                            <span class="offer-last">@(offer.LastPrice is decimal last ? last.ToString("C") : "—")</span>
+                            <div class="offer-panel-actions">
+                                <button class="button button-outline" aria-pressed="@offer.IsPreferred.ToString().ToLowerInvariant()" disabled="@(offerSavingId is not null)" @onclick="() => PreferAsync(offer)">@(offer.IsPreferred ? "★ Preferred" : "☆ Prefer")</button>
+                                <button type="button" class="text-button remove-offer-action" disabled="@(offerSavingId is not null)" @onclick="() => RemoveOfferAsync(offer.Id)">Remove</button>
+                            </div>
+                        }
+                    </article>
+                }
+            </div>
         }
     </section>
 }
@@ -98,6 +134,8 @@ else
             var snapshot = await Api.GetStoreDetailsAsync(Id);
             if (version != loadVersion) return;
             details = snapshot;
+            if (details is not null && editingOffers)
+                foreach (var offer in details.Offers) offerEdits.TryAdd(offer.Id, CreateOfferDraft(offer));
             if (details is not null && !editing)
             {
                 editName = details.Store.Name;
@@ -215,6 +253,11 @@ else
         PriceText = offer.LastPrice?.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) ?? ""
     };
 
+    // Decimal keyboards may use a comma. Never treat it as a thousands separator.
+    private static bool TryParsePrice(string text, out decimal price) =>
+        decimal.TryParse(text.Trim().Replace(',', '.'), System.Globalization.NumberStyles.AllowDecimalPoint,
+            System.Globalization.CultureInfo.InvariantCulture, out price) && price == decimal.Round(price, 2);
+
     private async Task SaveOfferEditAsync(StoreOfferSummary offer)
     {
         if (offerSavingId is not null) return;
@@ -222,7 +265,7 @@ else
         decimal? price = null;
         if (!string.IsNullOrWhiteSpace(draft.PriceText))
         {
-            if (!decimal.TryParse(draft.PriceText, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var parsedPrice) || parsedPrice < 0)
+            if (!TryParsePrice(draft.PriceText, out var parsedPrice))
             {
                 error = true;
                 message = $"Enter a valid price for {offer.ItemName}.";
@@ -247,18 +290,29 @@ else
 
     private async Task AddOfferAsync()
     {
-        if (offerSaving) return;
+        if (offerSaving || editingOffers) return;
         if (catalogItemId is not Guid itemId) { error = true; message = "Choose a catalog item first."; return; }
         decimal? price = null;
         if (!string.IsNullOrWhiteSpace(priceText))
         {
-            if (!decimal.TryParse(priceText, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var parsedPrice) || parsedPrice < 0) { error = true; message = "Enter a valid non-negative price."; return; }
+            if (!TryParsePrice(priceText, out var parsedPrice)) { error = true; message = "Enter a non-negative price with up to two decimal places."; return; }
             price = parsedPrice;
         }
         offerSaving = true;
         try { await Api.SaveOfferAsync(new StoreOfferSaveRequest { StoreId = Id, CatalogItemId = itemId, Aisle = aisle, Price = price }); aisle = priceText = ""; catalogItemId = null; error = false; message = "Item added."; await LoadAsync(); }
         catch (Exception ex) { error = true; message = ex.Message; }
         finally { offerSaving = false; }
+    }
+
+    private async Task PreferAsync(StoreOfferSummary offer)
+    {
+        if (offerSavingId is not null) return;
+        offerSavingId = offer.Id;
+        error = false;
+        message = "";
+        try { await Api.SetPreferredOfferAsync(offer.Id, !offer.IsPreferred); await LoadAsync(); }
+        catch (Exception ex) { error = true; message = ex.Message; }
+        finally { offerSavingId = null; }
     }
 
     private async Task RemoveOfferAsync(Guid offerId)

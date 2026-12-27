@@ -7,6 +7,32 @@ namespace YALA.Tests;
 public sealed class ProductLookupServiceTests
 {
     [Fact]
+    public async Task LookupReportsUnavailableInsteadOfAMissWhenOneProviderFails()
+    {
+        var clients = new Dictionary<string, HttpClient>
+        {
+            ["OpenFacts"] = Client("{}", "https://example.test/", HttpStatusCode.NotFound),
+            ["UPCitemdb"] = Client("{}", "https://example.test/", HttpStatusCode.TooManyRequests)
+        };
+        var service = new ProductLookupService(new StubHttpClientFactory(clients), NullLogger<ProductLookupService>.Instance);
+        await Assert.ThrowsAsync<ProductLookupUnavailableException>(() => service.LookupAsync("12345678"));
+    }
+
+    [Fact]
+    public async Task LookupKeepsTheMatchingProductAndReportsPartialOutages()
+    {
+        var clients = new Dictionary<string, HttpClient>
+        {
+            ["OpenFacts"] = Client("not JSON", "https://example.test/"),
+            ["UPCitemdb"] = Client("""{"items":[{"title":"Milk"}]}""", "https://example.test/")
+        };
+        var service = new ProductLookupService(new StubHttpClientFactory(clients), NullLogger<ProductLookupService>.Instance);
+        var match = Assert.IsType<ProductLookupResult>(await service.LookupAsync("12345678"));
+        Assert.Equal("Milk", match.Name);
+        Assert.Equal(["Open Facts"], match.UnavailableSources);
+    }
+
+    [Fact]
     public async Task LookupMergesTheRichestFieldsFromBothSources()
     {
         var clients = new Dictionary<string, HttpClient>
