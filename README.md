@@ -120,6 +120,7 @@ Open the list online before shopping offline. Adds, quantity changes, store assi
 ## What works today
 
 - Initial local account and household setup, login, logout, and remember-me.
+- Android installation. Open YALA over HTTPS in Chrome, tap your account initial, then choose **Install YALA** under **Your account**. If Chrome doesn't offer a prompt, the button shows manual installation steps.
 - Administrator-only account creation with optional household access, password reset, and guarded account deletion. Select your account initial to change your own password or manage two-factor authentication.
 - Multiple independent households, a visible household switcher, a separately saved default, household member management, rename/archive/restore, and per-household category settings.
 - Quick add, search, favorites, recent and frequent purchases, fractional quantities, checked items, and clear-checked purchase history.

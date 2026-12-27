@@ -551,6 +551,10 @@ h1, h2, h3, p { margin-top: 0; }
 .pending-changes p, .pending-changes li { font-size: 13px; line-height: 1.6; }
 .pending-changes ul { margin-bottom: 0; }
 
+.account-heading { flex-wrap: wrap; }
+.account-heading .button { min-height: 44px; gap: 8px; }
+.account-heading .button[hidden], #install-status:empty { display: none; }
+#install-status { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
 .account-settings .nav { display: flex; list-style: none; padding: 0; margin: 0 0 22px; gap: 8px; flex-wrap: wrap; }
 .account-settings a { color: var(--green-dark); }
 .account-settings .nav-link { display: block; padding: 10px; border-radius: 8px; text-decoration: none; font-size: 14px; }

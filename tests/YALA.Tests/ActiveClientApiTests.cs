@@ -1,7 +1,9 @@
+using System.Buffers.Binary;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -19,6 +21,38 @@ namespace YALA.Tests;
 
 public sealed class ActiveClientApiTests
 {
+    [Fact]
+    public async Task Account_offers_installation_with_public_icons_matching_the_manifest()
+    {
+        await using var app = new TestApplication();
+        await app.SeedAsync();
+        using var account = app.CreateAuthenticatedClient("alice");
+        var html = await account.GetStringAsync("/Account/Manage");
+        Assert.Contains("rel=\"manifest\" href=\"/manifest.webmanifest\"", html);
+        Assert.Contains("id=\"install-yala\"", html);
+
+        using var browser = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var manifest = await browser.GetFromJsonAsync<JsonElement>("/manifest.webmanifest");
+        Assert.Equal("standalone", manifest.GetProperty("display").GetString());
+        Assert.Equal("/", manifest.GetProperty("start_url").GetString());
+        var icons = manifest.GetProperty("icons").EnumerateArray().ToArray();
+        foreach (var size in new[] { "192x192", "512x512" })
+            Assert.Contains(icons, icon => icon.GetProperty("sizes").GetString() == size &&
+                (!icon.TryGetProperty("purpose", out var purpose) || purpose.GetString() == "any"));
+        Assert.Contains(icons, icon => icon.TryGetProperty("purpose", out var purpose) && purpose.GetString() == "maskable");
+        foreach (var icon in icons)
+        {
+            using var response = await browser.GetAsync(icon.GetProperty("src").GetString());
+            response.EnsureSuccessStatusCode();
+            Assert.Equal("image/png", response.Content.Headers.ContentType?.MediaType);
+            var png = await response.Content.ReadAsByteArrayAsync();
+            // PNG's IHDR stores width and height as big-endian integers.
+            var width = BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(16));
+            var height = BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(20));
+            Assert.Equal($"{width}x{height}", icon.GetProperty("sizes").GetString());
+        }
+    }
+
     [Theory]
     [InlineData("192.0.2.17", "http", "lists.example.org", "/Account/Login", 307)]
     [InlineData("192.0.2.18", "https", "other.example.org", "/Account/Login", 307)]
@@ -574,6 +608,7 @@ public sealed class ActiveClientApiTests
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Testing");
+            builder.UseStaticWebAssets();
             builder.UseSetting("YALA_TRUSTED_PROXIES", "192.0.2.17");
             builder.ConfigureServices(services =>
             {

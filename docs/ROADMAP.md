@@ -16,6 +16,7 @@ This file tracks the product direction and implementation status. Update it when
 - [x] Dedicated store detail pages for renaming, pausing, offers, preferred-store choices, and preserved price history.
 - [x] Shared-list refresh while visible and online, including focus and reconnection refresh.
 - [x] Editable offline list rows, including items added offline, with retry-safe synchronization.
+- [x] Installable PWA with an Install YALA button under Your account and a maskable Android icon.
 - [x] Reverse-proxy deployment guidance, backup/restore steps, and Dockhand Git-stack deployment notes.
 - [x] Focused automated tests for shopping-list and household isolation.
 
@@ -34,7 +35,6 @@ These are future-friendly ideas from the original product brief; they are not co
 
 - [x] Camera barcode scanning with manual barcode entry fallback.
 - [x] Product lookup across the Open Facts databases and UPCitemdb, merging the richest available details.
-- [ ] Installable PWA experience.
 - [ ] Receipt entry and estimated trip totals.
 - [ ] Store aisle ordering and per-store category ordering.
 - [ ] Import/export and copying items between households as independent records.

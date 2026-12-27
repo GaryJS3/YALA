@@ -1,7 +1,16 @@
 ﻿@inherits LayoutComponentBase
 @layout YALA.Components.Layout.MainLayout
 
-<section class="page-heading"><div><p class="eyebrow">PERSONAL SETTINGS</p><h1>Your account</h1></div></section>
+<section class="page-heading account-heading">
+    <div><p class="eyebrow">PERSONAL SETTINGS</p><h1>Your account</h1></div>
+    <button type="button" id="install-yala" class="button button-primary" aria-describedby="install-status" hidden>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" />
+        </svg>
+        Install YALA
+    </button>
+    <p id="install-status" role="status"></p>
+</section>
 <section class="content-card account-settings">
     <nav aria-label="Account settings"><ManageNavMenu /></nav>
     @Body
